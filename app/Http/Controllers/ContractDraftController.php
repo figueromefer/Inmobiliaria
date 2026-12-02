@@ -70,7 +70,7 @@ class ContractDraftController extends Controller
 
     public function show(Request $request, ContractDraft $draft, ContractDraftReconciliationService $reconciliation)
     {
-        $draft->load(['currentVersion.createdBy', 'createdBy', 'cliente', 'propiedad', 'inquilino', 'publicRequest']);
+        $draft->load(['currentVersion.createdBy', 'currentVersion.documentVersions', 'versions.documentVersions', 'createdBy', 'cliente', 'propiedad', 'inquilino', 'publicRequest']);
 
         return view('contratos.borradores.show', [
             'draft' => $draft,

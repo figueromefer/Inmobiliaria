@@ -52,7 +52,7 @@ class ContractRenewalTest extends TestCase
         $draft->refresh()->load('currentVersion');
 
         $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])
-            ->assertRedirect(route('contratos.index'));
+            ->assertRedirect(route('contratos.privados.completion.success', $draft));
         $renewal = $draft->fresh()->contrato;
         $this->assertNotSame($original->id, $renewal->id);
         $this->assertSame($original->id, $renewal->previous_contract_id);

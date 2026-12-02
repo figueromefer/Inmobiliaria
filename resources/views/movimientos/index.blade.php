@@ -65,7 +65,7 @@
                 <input id="select-all-pending" type="checkbox" aria-label="Seleccionar todos los movimientos pendientes visibles">
               </th>
             @endif
-            <th><x-table.sort-link column="fecha" label="Periodo / fecha" :current-sort="$sort" :current-dir="$dir" /></th>
+            <th><x-table.sort-link column="fecha" label="Periodo / fecha" :current-sort="$sort" :current-dir="$dir" /></th><th>Mes correspondiente</th>
             <th><x-table.sort-link column="folio" label="Folio" :current-sort="$sort" :current-dir="$dir" /></th>
             <th>Cliente</th>
             <th>Propiedad</th>
@@ -116,7 +116,7 @@
               };
             @endphp
 
-            <tr class="border-b hover:bg-gray-50">
+            <tr id="movimiento-{{ $m->id }}" class="border-b hover:bg-gray-50">
               @if($canApproveBulk)
                 <td class="px-4 py-2 text-center">
                   @if($m->isPendingApproval())
@@ -124,7 +124,7 @@
                   @endif
                 </td>
               @endif
-              <td class="px-4 py-2">{{ optional($m->fecha)->format('Y-m-d') }}</td>
+              <td class="px-4 py-2">{{ optional($m->fecha)->format('Y-m-d') }}</td><td class="px-4 py-2">{{ $m->fecha ? ucfirst($m->fecha->copy()->locale('es')->translatedFormat('F Y')) : '—' }}</td>
               <td class="px-4 py-2 font-semibold text-gray-700">{{ $m->folio ?? '—' }}</td>
               <td class="px-4 py-2">{{ $m->cliente->nombre ?? '—' }}</td>
               <td class="px-4 py-2">{{ $m->propiedad->alias ?? '—' }}</td>
@@ -186,7 +186,7 @@
               <td class="px-4 py-2 text-right">
                 <div class="inline-flex flex-col items-end gap-2">
                   @can('manage-records')
-                    <a href="{{ route('movimientos.edit', $m) }}" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3 py-1 rounded">
+                    <a href="{{ route('movimientos.edit', ['movimiento' => $m, 'return_url' => request()->getRequestUri()]) }}" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3 py-1 rounded">
                       Editar
                     </a>
                   @endcan
@@ -214,7 +214,7 @@
               </td>
             </tr>
           @empty
-            <tr><td colspan="{{ $canApproveBulk ? 14 : 13 }}" class="px-4 py-8 text-center text-gray-500">No hay movimientos.</td></tr>
+            <tr><td colspan="{{ $canApproveBulk ? 15 : 14 }}" class="px-4 py-8 text-center text-gray-500">No hay movimientos.</td></tr>
           @endforelse
         </tbody>
       </table>

@@ -151,6 +151,9 @@ Route::middleware('auth')->group(function () {
             Route::post('/{draft}/preparacion/siguiente', [PrivateContractPreparationController::class, 'next'])->name('preparacion.next');
             Route::get('/{draft}/captura/{step}', [PrivateContractWizardController::class, 'show'])->name('wizard.show');
             Route::put('/{draft}/captura/{step}', [PrivateContractWizardController::class, 'save'])->name('wizard.save');
+            Route::get('/{draft}/finalizar', [\App\Http\Controllers\ContractCompletionController::class, 'show'])->name('completion.show');
+            Route::post('/{draft}/finalizar/datos', [\App\Http\Controllers\ContractCompletionController::class, 'link'])->name('completion.link');
+            Route::get('/{draft}/finalizado', [\App\Http\Controllers\ContractCompletionController::class, 'success'])->name('completion.success');
             Route::post('/{draft}/generar', [PrivateContractFinalizationController::class, 'store'])->name('finalize');
             Route::post('/{draft}/generar-revision', [ContractRevisionController::class, 'publish'])->name('revision.publish');
         });

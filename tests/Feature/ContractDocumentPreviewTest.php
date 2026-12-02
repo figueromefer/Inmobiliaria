@@ -27,7 +27,7 @@ class ContractDocumentPreviewTest extends TestCase
         $this->actingAs($actor)
             ->get(route('contratos.borradores.document-preview', $draft))
             ->assertOk()
-            ->assertSee('Previsualización documental')
+            ->assertSee('Revisar documento del contrato')
             ->assertSee('El contrato está listo para generarse.')
             ->assertDontSee('lease_without_guarantor')
             ->assertSee('document-generate-button')

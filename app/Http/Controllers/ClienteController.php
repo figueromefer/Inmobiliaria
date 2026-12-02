@@ -92,15 +92,23 @@ class ClienteController extends Controller
     {
         $cliente = Cliente::with([
             'propiedades.contratos.inquilino',
-            'propiedades.documentos',
             'contratos.inquilino',
+            'contratos.propiedad',
             'documentos.propiedad',
             'documentos.inquilino',
         ])->findOrFail($id);
         $movimientosPerfil = $movimientosService->forCliente($cliente->pk_cliente, $request);
 
         $documentChecklist = $checklists->for('cliente', $cliente->documentos);
-        return view('clientes.show', compact('cliente', 'movimientosPerfil', 'documentChecklist'));
+        $pendingContracts = \App\Models\ContractDraft::query()
+            ->where('cliente_id', $cliente->pk_cliente)->whereNotNull('propiedad_id')->whereNull('contrato_id')
+            ->whereIn('source', ['internal', 'laravel'])->where(function ($q) { $q->whereNull('purpose')->orWhere('purpose', '!=', 'revision'); })
+            ->whereIn('status', [\App\Models\ContractDraft::STATUS_DRAFT, \App\Models\ContractDraft::STATUS_VALIDATED, \App\Models\ContractDraft::STATUS_AWAITING_CONFIRMATION])
+            ->get()->groupBy('propiedad_id');
+        $comprobantesMovimientos = \App\Models\Movimiento::query()->with('propiedad')
+            ->where('cliente_id', $cliente->pk_cliente)->whereNotNull('comprobante')->where('comprobante', '!=', '')
+            ->orderByDesc('fecha')->orderByDesc('id')->paginate(10, ['*'], 'comprobantes_page')->withQueryString();
+        return view('clientes.show', compact('cliente', 'movimientosPerfil', 'documentChecklist', 'pendingContracts', 'comprobantesMovimientos'));
     }
 
     public function edit($id)
@@ -132,7 +140,7 @@ class ClienteController extends Controller
         $cliente = Cliente::findOrFail($id);
         $cliente->update($request->all());
 
-        return redirect()->route('clientes.index')->with('success', 'Cliente actualizado exitosamente.');
+        return redirect()->to(\App\Support\LocalListReturn::url($request->input('return_url'), 'clientes.index', 'cliente-'.$cliente->pk_cliente))->with('success', 'Cliente actualizado exitosamente.');
     }
 
     public function destroy(Request $request, $id)

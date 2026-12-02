@@ -33,6 +33,10 @@
     </x-slot>
     @php($payload = $draft->currentVersion->canonical_payload)
     <div class="max-w-6xl mx-auto mt-6 space-y-5">
+        @if(!$draft->contrato_id && $draft->purpose !== 'revision' && in_array($draft->source, ['internal', 'laravel'], true) && $draft->versions->contains(fn ($version) => $version->documentVersions->contains('status', 'generated')))
+            <div class="rounded border border-amber-300 bg-amber-50 p-4"><strong>Contrato pendiente de finalizar.</strong> Este contrato tiene documento generado, pero todavía no está finalizado. <a class="contract-prepare-button ml-2" href="{{ route('contratos.privados.completion.show', $draft) }}">Continuar y finalizar</a></div>
+        @endif
+
         @if(in_array($draft->source, ['laravel', 'internal'], true))
             <div class="rounded-lg border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-950">{{ $draft->purpose === 'revision' ? 'Al publicar se generará una nueva versión del documento y los cambios se aplicarán al contrato definitivo.' : 'Cuando hayas terminado la captura, revisa la información y prepara el contrato para generación.' }}</div>
         @endif

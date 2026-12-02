@@ -49,6 +49,16 @@ class ReporteMensualPdfTest extends TestCase
         $this->assertStringNotContainsString('Fecha de liquidación', $this->renderWebReport($data));
     }
 
+    public function test_section_subtotals_are_rendered_in_web_and_pdf_without_changing_summary(): void
+    {
+        $data = $this->reportData();
+        $expected = number_format((float) $data['rentasRecabadas']->sum('importe'), 2);
+        foreach ([$this->renderWebReport($data), view('reportes.mensual_pdf', $data)->render()] as $html) {
+            $this->assertMatchesRegularExpression('/SUBTOTAL<\/strong><\/td><td[^>]*><strong>\$'.preg_quote($expected, '/').'/', $html);
+            $this->assertStringContainsString('Mes correspondiente', $html);
+        }
+    }
+
     public function test_summary_hides_numeric_zeroes_but_keeps_positive_and_negative_values(): void
     {
         $data = $this->reportData([
