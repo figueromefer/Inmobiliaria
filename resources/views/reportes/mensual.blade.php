@@ -64,7 +64,7 @@
             @empty
               <tr><td colspan="{{ $mostrarFechaLiquidacion ? 6 : 5 }}" class="px-3 py-4 text-center text-gray-500">Sin datos</td></tr>
             @endforelse
-<tr><td colspan="{{ $mostrarFechaLiquidacion ? 5 : 4 }}"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($rentasRecabadas ?? collect())->sum('importe'), 2) }}</strong></td></tr>
+<tr><td colspan="{{ $mostrarFechaLiquidacion ? 3 : 2 }}"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($rentasRecabadas ?? collect())->sum('importe'), 2) }}</strong></td><td colspan="2"></td></tr>
           </tbody>
         </table>
       </div>
@@ -122,7 +122,7 @@
             @empty
               <tr><td colspan="5" class="px-3 py-4 text-center text-gray-500">Sin datos</td></tr>
             @endforelse
-<tr><td colspan="4"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($pagosExtras ?? collect())->sum('importe'), 2) }}</strong></td></tr>
+<tr><td colspan="3"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($pagosExtras ?? collect())->sum('importe'), 2) }}</strong></td><td></td></tr>
           </tbody>
         </table>
       </div>
@@ -255,7 +255,7 @@
             @empty
             <tr><td colspan="4" class="px-3 py-4 text-center text-gray-500">Sin datos</td></tr>
             @endforelse
-<tr><td colspan="3"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($pagosCliente ?? collect())->sum('importe'), 2) }}</strong></td></tr>
+<tr><td colspan="1"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($pagosCliente ?? collect())->sum('importe'), 2) }}</strong></td><td colspan="2"></td></tr>
             </tbody>
         </table>
         </div>
@@ -267,7 +267,7 @@
         <table class="min-w-full text-sm"><thead class="bg-gray-50 border-b"><tr><th class="text-left px-3 py-2">Periodo / fecha a la que corresponde · Mes correspondiente</th><th class="text-left px-3 py-2">Propiedad</th><th class="text-right px-3 py-2">Importe</th><th class="text-left px-3 py-2">Forma</th><th class="text-left px-3 py-2">Notas</th></tr></thead><tbody>
           @forelse (($pagosClienteDa ?? collect()) as $m)<tr class="border-b"><td class="px-3 py-2">{{ optional($m->fecha)->format('Y-m-d') }}<br><small>Mes correspondiente: {{ $m->fecha ? ucfirst($m->fecha->copy()->locale('es')->translatedFormat('F Y')) : '—' }}</small></td><td class="px-3 py-2">{{ $m->propiedad->alias ?? '—' }}</td><td class="px-3 py-2 text-right">${{ number_format((float) $m->importe, 2) }}</td><td class="px-3 py-2">{{ ucfirst($m->forma_pago) }}</td><td class="px-3 py-2">{{ $m->notas ?? '—' }}</td></tr>
           @empty <tr><td colspan="5" class="px-3 py-4 text-center text-gray-500">Sin datos</td></tr>@endforelse
-<tr><td colspan="4"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($pagosClienteDa ?? collect())->sum('importe'), 2) }}</strong></td></tr>
+<tr><td colspan="2"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($pagosClienteDa ?? collect())->sum('importe'), 2) }}</strong></td><td colspan="2"></td></tr>
         </tbody></table>
       </div>
 

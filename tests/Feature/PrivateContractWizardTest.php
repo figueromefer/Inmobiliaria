@@ -510,7 +510,7 @@ class PrivateContractWizardTest extends TestCase
         ])->assertRedirect();
         $this->actingAs($agent)->get(route('contratos.borradores.document-preview', $draft))->assertSee('Documento generado correctamente.')->assertSee('Finalizar y publicar contrato');
         $this->actingAs($agent)->get(route('contratos.borradores.show', $draft))->assertSee('Contrato pendiente de finalizar')->assertSee('Continuar y finalizar');
-        $this->actingAs($agent)->get(route('contratos.privados.completion.show', $draft))->assertSee('Selecciona una propiedad del cliente')->assertSee('Casa publicación')->assertDontSee('Ajena');
+        $this->actingAs($agent)->get(route('contratos.privados.completion.show', $draft))->assertSee('Selecciona una propiedad del cliente')->assertSee('Casa publicación')->assertDontSee('Ajena')->assertSee('.contract-completion-cta {', false)->assertSee('class="contract-completion-cta"', false);
         $link = ['entity' => 'propiedad', 'entity_id' => $otherProperty->pk_propiedad, 'expected_version_id' => $draft->current_version_id];
         $this->actingAs($agent)->post(route('contratos.privados.completion.link', $draft), $link)->assertSessionHasErrors('entity');
         $this->assertNull($draft->fresh()->propiedad_id);
@@ -525,7 +525,7 @@ class PrivateContractWizardTest extends TestCase
         $this->assertDatabaseCount('contract_document_versions', 1);
         $this->assertSame(1, $google->copyCalls);
         $this->actingAs($agent)->get(route('clientes.show', $client))->assertSee('Contratos: 1')->assertDontSee('Contrato pendiente:');
-        $this->actingAs($agent)->get(route('contratos.privados.completion.success', $draft))->assertSee('Contrato finalizado')->assertSee('Casa publicación');
+        $this->actingAs($agent)->get(route('contratos.privados.completion.success', $draft))->assertSee('Contrato finalizado')->assertSee('Casa publicación')->assertSee('.contract-completion-cta {', false)->assertSee('class="contract-completion-cta"', false);
     }
 
     public function test_completion_suggests_unique_matching_address_without_selecting_it(): void

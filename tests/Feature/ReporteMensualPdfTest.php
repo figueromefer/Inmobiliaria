@@ -59,6 +59,48 @@ class ReporteMensualPdfTest extends TestCase
         }
     }
 
+    public function test_all_monetary_subtotals_align_with_the_importe_header_in_web_and_pdf(): void
+    {
+        foreach ([true, false] as $hasLiquidation) {
+            $data = $this->reportData();
+            if (! $hasLiquidation) {
+                $data['rentasRecabadas']->each(fn (Movimiento $m) => $m->fecha_liquidacion = null);
+            }
+            foreach (['rentasAdelantadas', 'pagosExtras', 'gastosCliente', 'gastosPropiedad', 'igualas', 'pagosCliente', 'pagosClienteDa'] as $section) {
+                $data[$section] = $data['rentasRecabadas']->map(fn ($movement) => clone $movement);
+            }
+
+            foreach ([$this->renderWebReport($data), view('reportes.mensual_pdf', $data)->render()] as $html) {
+                $dom = new \DOMDocument();
+                $previous = libxml_use_internal_errors(true);
+                $dom->loadHTML('<?xml encoding="UTF-8">'.$html);
+                libxml_clear_errors();
+                libxml_use_internal_errors($previous);
+                $xpath = new \DOMXPath($dom);
+                $tables = $xpath->query('//table[thead//th[normalize-space(.)="Importe"]]');
+                $this->assertCount(8, $tables);
+                foreach ($tables as $table) {
+                    $headers = $xpath->query('./thead//th', $table);
+                    $amountColumn = null;
+                    foreach ($headers as $index => $header) {
+                        if (trim($header->textContent) === 'Importe') $amountColumn = $index;
+                    }
+                    $rows = $xpath->query('./tbody/tr[td/strong[normalize-space(.)="SUBTOTAL"]]', $table);
+                    $this->assertCount(1, $rows);
+                    $cells = $xpath->query('./td', $rows->item(0));
+                    $column = 0;
+                    $subtotalColumn = null;
+                    foreach ($cells as $cell) {
+                        if (str_contains($cell->textContent, '$1,000.00')) $subtotalColumn = $column;
+                        $column += max(1, (int) $cell->getAttribute('colspan'));
+                    }
+                    $this->assertSame($amountColumn, $subtotalColumn, 'El subtotal debe quedar bajo Importe.');
+                    $this->assertSame($headers->length, $column, 'El subtotal debe ocupar todas las columnas.');
+                }
+            }
+        }
+    }
+
     public function test_summary_hides_numeric_zeroes_but_keeps_positive_and_negative_values(): void
     {
         $data = $this->reportData([

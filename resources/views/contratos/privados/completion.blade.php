@@ -1,4 +1,5 @@
 <x-app-layout>
+    @include('contratos.privados._completion_button_styles')
     <x-slot name="header"><h2 class="font-semibold text-xl">Finalizar contrato</h2></x-slot>
     <div class="max-w-4xl mx-auto py-6 space-y-5">
         <nav aria-label="Progreso del contrato" class="bg-white rounded shadow p-4 text-sm font-semibold">1. Datos del contrato ✓ &nbsp; → &nbsp; 2. Documento {{ $generated ? 'generado ✓' : 'pendiente' }} &nbsp; → &nbsp; 3. Vincular y revisar &nbsp; → &nbsp; 4. Publicar contrato</nav>
@@ -20,7 +21,7 @@
                 <p>Selecciona el cliente que corresponde al contrato.</p>
                 <form method="GET" class="flex gap-2"><label for="cliente" class="sr-only">Buscar cliente</label><input id="cliente" name="cliente" value="{{ $query }}" class="rounded border-gray-300" placeholder="Nombre del cliente"><button class="bg-gray-700 text-white rounded px-4 py-2">Buscar</button></form>
                 @foreach($clients as $client)
-                    <form method="POST" action="{{ route('contratos.privados.completion.link', $draft) }}" class="flex justify-between items-center border-t py-2">@csrf<input type="hidden" name="entity" value="cliente"><input type="hidden" name="entity_id" value="{{ $client->pk_cliente }}"><input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><span>{{ $client->nombre }}</span><button class="bg-blue-700 text-white rounded px-3 py-2">Seleccionar cliente</button></form>
+                    <form method="POST" action="{{ route('contratos.privados.completion.link', $draft) }}" class="flex justify-between items-center border-t py-2">@csrf<input type="hidden" name="entity" value="cliente"><input type="hidden" name="entity_id" value="{{ $client->pk_cliente }}"><input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><span>{{ $client->nombre }}</span><button class="contract-completion-cta">Seleccionar cliente</button></form>
                 @endforeach
             @endif
         </section>
@@ -31,7 +32,7 @@
             @elseif($draft->propiedad && (int) $draft->propiedad->fk_cliente === (int) $draft->cliente_id)<p>{{ $draft->propiedad->alias }} — {{ $draft->propiedad->domicilio }}</p>
             @else
                 @if($suggested)<p class="bg-blue-50 p-3">Propiedad sugerida: <strong>{{ $suggested->alias }}</strong>. Confirma que corresponde al domicilio antes de seleccionarla.</p>@endif
-                <form method="POST" action="{{ route('contratos.privados.completion.link', $draft) }}" class="space-y-3">@csrf<input type="hidden" name="entity" value="propiedad"><input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><label for="property" class="block font-medium">Selecciona una propiedad del cliente</label><select id="property" name="entity_id" required class="w-full rounded border-gray-300"><option value="">Selecciona una propiedad</option>@foreach($properties as $property)<option value="{{ $property->pk_propiedad }}">{{ $property->alias }} — {{ $property->domicilio }}</option>@endforeach</select><button class="bg-blue-700 text-white font-bold rounded px-4 py-2">Confirmar propiedad</button></form>
+                <form method="POST" action="{{ route('contratos.privados.completion.link', $draft) }}" class="space-y-3">@csrf<input type="hidden" name="entity" value="propiedad"><input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><label for="property" class="block font-medium">Selecciona una propiedad del cliente</label><select id="property" name="entity_id" required class="w-full rounded border-gray-300"><option value="">Selecciona una propiedad</option>@foreach($properties as $property)<option value="{{ $property->pk_propiedad }}">{{ $property->alias }} — {{ $property->domicilio }}</option>@endforeach</select><button class="contract-completion-cta">Confirmar propiedad</button></form>
                 @if($properties->isEmpty())<p>Este cliente no tiene propiedades disponibles. Registra la propiedad antes de continuar.</p>@endif
             @endif
         </section>
@@ -52,7 +53,7 @@
                 };
             @endphp<a class="text-blue-700 underline" href="{{ route('contratos.borradores.wizard.show', [$draft, $missingStep]) }}">Revisar datos del contrato</a>@endif
             @if($plan['status'] === 'ready' && $draft->cliente && $draft->propiedad && (int) $draft->propiedad->fk_cliente === (int) $draft->cliente_id)
-                <form method="POST" action="{{ route('contratos.privados.finalize', $draft) }}">@csrf<input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><button class="bg-indigo-700 hover:bg-indigo-800 text-white font-bold rounded px-5 py-3" type="submit">Finalizar y publicar contrato</button></form>
+                <form method="POST" action="{{ route('contratos.privados.finalize', $draft) }}">@csrf<input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><button class="contract-completion-cta" type="submit">Finalizar y publicar contrato</button></form>
             @else<p class="text-amber-800">Completa los datos indicados para finalizar y publicar el contrato.</p>@endif
         </section>
     </div>

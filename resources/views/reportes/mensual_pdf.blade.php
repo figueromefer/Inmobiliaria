@@ -136,7 +136,7 @@
                         <td>{{ $m->notas ?? '—' }}</td>
                     </tr>
                 @endforeach
-<tr><td colspan="{{ $mostrarFechaLiquidacion ? 5 : 4 }}"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($rentasRecabadas ?? collect())->sum('importe'), 2) }}</strong></td></tr>
+<tr><td colspan="{{ $mostrarFechaLiquidacion ? 3 : 2 }}"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($rentasRecabadas ?? collect())->sum('importe'), 2) }}</strong></td><td colspan="2"></td></tr>
             </tbody>
         </table>
     </div>
@@ -194,7 +194,7 @@
                         <td>{{ $m->notas ?? '—' }}</td>
                     </tr>
                 @endforeach
-<tr><td colspan="4"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($pagosExtras ?? collect())->sum('importe'), 2) }}</strong></td></tr>
+<tr><td colspan="3"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($pagosExtras ?? collect())->sum('importe'), 2) }}</strong></td><td></td></tr>
             </tbody>
         </table>
     </div>
@@ -323,7 +323,7 @@
                         <td>{{ $m->notas ?? '—' }}</td>
                     </tr>
                 @endforeach
-<tr><td colspan="3"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($pagosCliente ?? collect())->sum('importe'), 2) }}</strong></td></tr>
+<tr><td colspan="1"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($pagosCliente ?? collect())->sum('importe'), 2) }}</strong></td><td colspan="2"></td></tr>
             </tbody>
         </table>
     </div>
@@ -334,7 +334,7 @@
         <h3>Pagos cliente a DA</h3>
         <table><thead><tr><th>Periodo / fecha a la que corresponde · Mes correspondiente</th><th>Propiedad</th><th class="text-right">Importe</th><th>Forma</th><th>Notas</th></tr></thead><tbody>
             @foreach($pagosClienteDa as $m)<tr><td>{{ optional($m->fecha)->format('d/m/Y') }}<br><small>Mes correspondiente: {{ $m->fecha ? ucfirst($m->fecha->copy()->locale('es')->translatedFormat('F Y')) : '—' }}</small></td><td>{{ $m->propiedad->alias ?? '—' }}</td><td class="text-right">${{ number_format((float) $m->importe, 2) }}</td><td>{{ ucfirst($m->forma_pago) }}</td><td>{{ $m->notas ?? '—' }}</td></tr>@endforeach
-<tr><td colspan="4"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($pagosClienteDa ?? collect())->sum('importe'), 2) }}</strong></td></tr>
+<tr><td colspan="2"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($pagosClienteDa ?? collect())->sum('importe'), 2) }}</strong></td><td colspan="2"></td></tr>
         </tbody></table>
     </div>
 @endif
