@@ -23,9 +23,9 @@
             </div>
 
             <div class="space-x-2">
-                <a href="{{ route('clientes.index') }}" class="bg-gray-200 px-4 py-2 rounded">Regresar</a>
+                <a href="{{ \App\Support\LocalListReturn::url(request('return_url'), 'clientes.index', 'cliente-'.$cliente->pk_cliente) }}" class="bg-gray-200 px-4 py-2 rounded">Regresar</a>
                 @can('manage-records')
-                    <a href="{{ route('clientes.edit', $cliente) }}" class="bg-blue-600 text-white px-4 py-2 rounded">Editar</a>
+                    <a href="{{ route('clientes.edit', ['cliente' => $cliente, 'return_url' => request('return_url')]) }}" class="bg-blue-600 text-white px-4 py-2 rounded">Editar</a>
                 @endcan
             </div>
         </div>
@@ -106,6 +106,14 @@
                         {{ trim(($p->calle ?? '') . ' ' . ($p->numero_exterior ?? '') . ' ' . ($p->numero_interior ? 'Int. '.$p->numero_interior : '')) ?: $p->domicilio }}
                     </div>
                     <div class="text-sm">Contratos: {{ $p->contratos->count() }}</div>
+                    @can('create-private-contracts')
+                        @can('manage-records')
+                            @if(($pendingContracts[$p->pk_propiedad] ?? collect())->isNotEmpty())
+                                <div class="text-sm text-amber-800">Contrato pendiente: {{ $pendingContracts[$p->pk_propiedad]->count() }}</div>
+                                @foreach($pendingContracts[$p->pk_propiedad] as $pendingContract)<a class="text-blue-700 underline text-sm mr-3" href="{{ route('contratos.privados.completion.show', $pendingContract) }}">Continuar contrato #{{ $pendingContract->id }}</a>@endforeach
+                            @endif
+                        @endcan
+                    @endcan
                 </div>
             @empty
                 <p class="text-sm text-gray-500">Sin propiedades registradas.</p>
@@ -187,6 +195,19 @@
                 <p class="text-sm text-gray-500">Sin documentos registrados.</p>
             @endforelse
         </div>
+
+        <section class="bg-white p-6 rounded shadow">
+            <h3 class="font-bold mb-2">Documentos y reportes</h3>
+            <p class="text-sm text-gray-500 mb-4">Comprobantes vinculados directamente a movimientos de este cliente. Los documentos del cliente aparecen en la sección anterior.</p>
+            @forelse($comprobantesMovimientos as $comprobanteMovimiento)
+                <div class="border-b py-3 flex flex-wrap justify-between gap-3">
+                    <div><span class="font-medium">{{ $comprobanteMovimiento->comprobante_nombre_original ?: 'Comprobante de movimiento' }}</span>
+                        <div class="text-sm text-gray-600">{{ $comprobanteMovimiento->fecha?->format('d/m/Y') }} · {{ $comprobanteMovimiento->folio ?: \App\Models\Movimiento::formatFolio($comprobanteMovimiento->id) }} · {{ ucfirst($comprobanteMovimiento->concepto) }} · {{ $comprobanteMovimiento->propiedad?->alias ?: 'Sin propiedad' }}</div></div>
+                    <a class="text-blue-600 underline" target="_blank" rel="noopener noreferrer" href="{{ route('movimientos.comprobante', $comprobanteMovimiento) }}">Ver comprobante</a>
+                </div>
+            @empty <p class="text-sm text-gray-500">Sin comprobantes de movimientos.</p> @endforelse
+            <div class="mt-4">{{ $comprobantesMovimientos->links() }}</div>
+        </section>
 
         @include('movimientos._perfil-section', ['movimientosPerfil' => $movimientosPerfil])
     </div>

@@ -251,20 +251,10 @@ class ReporteMensualController extends Controller
 
     private function propiedadesDesocupadas(int $clienteId, Cliente $cliente, Carbon $start, Carbon $end, Collection $rentasRecabadas): Collection
     {
-        $propiedadesCliente = Propiedad::where('fk_cliente', $clienteId)
+        return Propiedad::where('fk_cliente', $clienteId)
+            ->whereDoesntHave('contratos', fn ($query) => $query->activosEnPeriodo($start, $end))
             ->orderBy('alias')
             ->get(['pk_propiedad', 'alias']);
-
-        return $propiedadesCliente
-            ->filter(function ($propiedad) use ($start, $end) {
-                // Ocupación es contractual: una falta de pago no vuelve a una
-                // propiedad desocupada.
-                return ! Contrato::query()
-                    ->where('fk_propiedad', $propiedad->pk_propiedad)
-                    ->activosEnPeriodo($start, $end)
-                    ->exists();
-            })
-            ->values();
     }
 
     private function emptyViewData(Collection $clientes, int $clienteId, string $mes): array

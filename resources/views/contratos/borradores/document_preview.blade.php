@@ -16,10 +16,10 @@
     <x-slot name="header">
         <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-                <h2 class="font-semibold text-xl">Previsualización documental — borrador #{{ $draft->id }}</h2>
-                <p class="text-sm text-gray-500">La generación sólo usa una copia de la plantilla; nunca modifica la original.</p>
+                <h2 class="font-semibold text-xl">Revisar documento del contrato #{{ $draft->id }}</h2>
+                <p class="text-sm text-gray-500">Revisa el documento y completa la finalización del contrato.</p>
             </div>
-            <a href="{{ route('contratos.borradores.show', $draft) }}" class="bg-gray-500 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded-lg">Volver al borrador</a>
+            <a href="{{ route('contratos.borradores.show', $draft) }}" class="bg-gray-500 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded-lg">Volver al contrato</a>
         </div>
     </x-slot>
 
@@ -39,8 +39,14 @@
         };
     @endphp
     <div class="max-w-6xl mx-auto mt-6 space-y-4">
+        <nav aria-label="Progreso del contrato" class="bg-white rounded shadow p-4 text-sm font-semibold">1. Datos del contrato ✓ &nbsp; → &nbsp; 2. Documento {{ $documentVersions->contains('status', 'generated') ? 'generado ✓' : 'pendiente' }} &nbsp; → &nbsp; 3. Vincular y revisar &nbsp; → &nbsp; 4. Publicar contrato</nav>
+        @if($draft->contrato_id === null && $draft->purpose !== 'revision' && in_array($draft->source, ['internal', 'laravel'], true) && $documentVersions->contains('status', 'generated'))
+            <div class="rounded border border-amber-300 bg-amber-50 p-5"><h3 class="font-bold text-lg">Documento generado correctamente.</h3><p>El contrato todavía no está finalizado. Para que quede registrado y vinculado a la propiedad, falta completar el último paso.</p><a href="{{ route('contratos.privados.completion.show', $draft) }}" class="document-continue-button mt-4">Finalizar y publicar contrato</a></div>
+        @endif
         <div class="bg-white p-5 rounded shadow">
-            @if($document['status'] === 'blocked')
+            @if($draft->contrato_id === null && $draft->purpose !== 'revision' && in_array($draft->source, ['internal', 'laravel'], true) && $documentVersions->contains('status', 'generated'))
+                <p class="text-gray-700">El documento está disponible abajo. Continúa para registrar el contrato.</p>
+            @elseif($document['status'] === 'blocked')
                 <h3 class="font-semibold text-lg text-orange-900">El contrato todavía no está listo para generarse.</h3>
                 <p class="mt-2 text-gray-700">Completa los siguientes datos:</p>
                 <ul class="mt-3 list-disc space-y-1 pl-5 text-gray-800">
@@ -71,11 +77,11 @@
         </div>
         @if($documentVersions->isNotEmpty())
             <div class="bg-white p-5 rounded shadow">
-                <h3 class="font-semibold">Versiones documentales</h3>
+                <h3 class="font-semibold">Documento</h3>
                 <ul class="mt-2 space-y-2 text-sm">
                     @foreach($documentVersions as $documentVersion)
                         <li class="border-t pt-2">
-                            <b>Versión {{ $documentVersion->document_version }}</b> — {{ $documentVersion->status }} — intentos: {{ $documentVersion->attempts }}
+                            <b>Documento {{ $documentVersion->document_version }}</b> — {{ $documentVersion->status === \App\Models\ContractDocumentVersion::STATUS_GENERATED ? 'Generado' : ($documentVersion->status === \App\Models\ContractDocumentVersion::STATUS_FAILED ? 'Error al generar' : 'En preparación') }}
                             @if($documentVersion->url)
                                 <a class="ml-2 text-blue-700 underline" target="_blank" rel="noopener noreferrer" href="{{ $documentVersion->url }}">Ver documento</a>
                             @endif

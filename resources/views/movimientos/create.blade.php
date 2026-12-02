@@ -21,6 +21,7 @@
 
     <form method="POST" action="{{ $editing ? route('movimientos.update', $movimiento) : route('movimientos.store') }}" enctype="multipart/form-data" class="grid gap-4">
       @csrf
+      <input type="hidden" name="return_url" value="{{ old('return_url', request('return_url')) }}">
       @if($editing)
         @method('PUT')
       @endif
@@ -168,7 +169,7 @@
 
       <div class="flex gap-2">
         <button class="border rounded px-4 py-2">{{ $editing ? 'Guardar cambios' : 'Guardar' }}</button>
-        <a href="{{ route('movimientos.index') }}" class="border rounded px-4 py-2">Cancelar</a>
+        <a href="{{ \App\Support\LocalListReturn::url(request('return_url'), 'movimientos.index', $editing ? 'movimiento-'.$movimiento->id : null) }}" class="border rounded px-4 py-2">Cancelar</a>
       </div>
     </form>
   </div>

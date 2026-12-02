@@ -63,8 +63,15 @@ class ContractFinalizationService
                 throw new ContractFinalizationException('El borrador no está listo para generar contrato.');
             }
 
+            // Reuse a previously generated document only when it represents this exact version and template.
+            $generated = ContractDocumentVersion::query()->where('contract_draft_version_id', $version->id)
+                ->where('status', ContractDocumentVersion::STATUS_GENERATED)
+                ->where('snapshot_hash', $version->payload_hash)
+                ->where('template_key', $plan['template_key'])
+                ->where('template_id', $plan['template_id'])
+                ->latest('document_version')->lockForUpdate()->first();
             $lockedDraft->forceFill([
-                'finalization_key' => $lockedDraft->finalization_key ?: (string) Str::uuid(),
+                'finalization_key' => $lockedDraft->finalization_key ?: ($generated?->idempotency_key ?: (string) Str::uuid()),
                 'finalization_draft_version_id' => $version->id,
             ])->save();
 

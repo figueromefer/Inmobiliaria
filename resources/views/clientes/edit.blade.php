@@ -21,6 +21,7 @@
 
                 <form method="POST" action="{{ route('clientes.update', $cliente->pk_cliente) }}">
                     @csrf
+                    <input type="hidden" name="return_url" value="{{ old('return_url', request('return_url')) }}">
                     @method('PUT')
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -96,7 +97,7 @@
                     </div>
 
                     <div class="mt-6 flex justify-end">
-                        <a href="{{ route('clientes.index') }}" class="text-gray-600 hover:underline mr-4">
+                        <a href="{{ \App\Support\LocalListReturn::url(request('return_url'), 'clientes.index', 'cliente-'.$cliente->pk_cliente) }}" class="text-gray-600 hover:underline mr-4">
                             Cancelar
                         </a>
                         <button type="submit"

@@ -108,12 +108,12 @@ class PrivateContractWizardTest extends TestCase
         [$draft, $agent, $google] = $this->completeDraft();
 
         $this->actingAs($agent)->get(route('contratos.privados.wizard.show', [$draft, 'resumen']))
-            ->assertOk()->assertSee('Generar contrato')->assertSee('data-contract-finalization', false)
+            ->assertOk()->assertSee('Finalizar y publicar contrato')->assertSee('data-contract-finalization', false)
             ->assertSee('data-generation-overlay', false)->assertDontSee('Preparar contrato');
 
         $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), [
             'expected_version_id' => $draft->current_version_id,
-        ])->assertRedirect(route('contratos.index'))->assertSessionHas('success', 'Contrato generado correctamente.');
+        ])->assertRedirect(route('contratos.privados.completion.success', $draft));
 
         $draft->refresh();
         $this->assertNotNull($draft->contrato_id);
@@ -125,11 +125,11 @@ class PrivateContractWizardTest extends TestCase
         $this->assertNotNull($contrato->contract_document_version_id);
         $this->assertSame(1, $google->folderCalls);
         $this->assertSame(1, $google->copyCalls);
-        $this->actingAs($agent)->get(route('contratos.index'))->assertSee('Contrato generado correctamente.');
+        $this->actingAs($agent)->get(route('contratos.privados.completion.success', $draft))->assertSee('Contrato finalizado');
 
         $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), [
             'expected_version_id' => $draft->current_version_id,
-        ])->assertRedirect(route('contratos.index'));
+        ])->assertRedirect(route('contratos.privados.completion.success', $draft));
         $this->assertDatabaseCount('contratos', 1);
         $this->assertDatabaseCount('contract_document_versions', 1);
         $this->assertSame(1, $google->folderCalls);
@@ -142,7 +142,7 @@ class PrivateContractWizardTest extends TestCase
         $this->actingAs($agent)->get(route('contratos.privados.wizard.show', [$draft, 'resumen']))
             ->assertOk()->assertSee('Faltan datos para generar el contrato.')->assertDontSee('Generar contrato');
         $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])
-            ->assertRedirect(route('contratos.privados.wizard.show', [$draft, 'resumen']));
+            ->assertRedirect(route('contratos.privados.completion.show', $draft));
         $this->assertDatabaseCount('contratos', 0);
         $this->assertDatabaseCount('contract_document_versions', 0);
 
@@ -156,14 +156,14 @@ class PrivateContractWizardTest extends TestCase
         [$draft, $agent, $google] = $this->completeDraft();
         $google->fail = true;
         $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])
-            ->assertRedirect(route('contratos.privados.wizard.show', [$draft, 'resumen']))
+            ->assertRedirect(route('contratos.privados.completion.show', $draft))
             ->assertSessionHas('generation_error', 'No fue posible generar el documento del contrato. Puedes volver a intentarlo sin perder la información capturada.');
         $this->assertDatabaseCount('contratos', 0);
         $this->assertDatabaseHas('contract_document_versions', ['status' => ContractDocumentVersion::STATUS_FAILED]);
 
         $google->fail = false;
         $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft->fresh()), ['expected_version_id' => $draft->fresh()->current_version_id])
-            ->assertRedirect(route('contratos.index'));
+            ->assertRedirect(route('contratos.privados.completion.success', $draft));
         $this->assertDatabaseCount('contratos', 1);
         $this->assertSame(1, $google->folderCalls);
         $this->assertSame(1, $google->copyCalls);
@@ -494,6 +494,62 @@ class PrivateContractWizardTest extends TestCase
         $this->assertSame('legacy_fallback', data_get($revision->currentVersion->raw_legacy_payload, 'revision_origin'));
         $this->assertSame(9000.0, (float) data_get($revision->currentVersion->canonical_payload, 'amounts.monthly_rent'));
         $this->assertNull(data_get($revision->currentVersion->canonical_payload, 'lessee.person.rfc'));
+    }
+
+    public function test_generated_document_guides_selection_and_publication_without_creating_another_document(): void
+    {
+        [$draft, $agent, $google] = $this->completeDraft();
+        $client = $draft->cliente;
+        $property = $draft->propiedad;
+        $otherClient = Cliente::create(['nombre' => 'Otro cliente', 'rfc' => 'XAXX010101000', 'domicilio' => 'Otro']);
+        $otherProperty = Propiedad::create(['fk_cliente' => $otherClient->pk_cliente, 'alias' => 'Ajena']);
+        $draft->forceFill(['propiedad_id' => null])->save();
+        $this->actingAs($agent)->post(route('contratos.borradores.document-preview.generate', $draft), [
+            'expected_draft_version_id' => $draft->current_version_id,
+            'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
+        ])->assertRedirect();
+        $this->actingAs($agent)->get(route('contratos.borradores.document-preview', $draft))->assertSee('Documento generado correctamente.')->assertSee('Finalizar y publicar contrato');
+        $this->actingAs($agent)->get(route('contratos.borradores.show', $draft))->assertSee('Contrato pendiente de finalizar')->assertSee('Continuar y finalizar');
+        $this->actingAs($agent)->get(route('contratos.privados.completion.show', $draft))->assertSee('Selecciona una propiedad del cliente')->assertSee('Casa publicación')->assertDontSee('Ajena')->assertSee('.contract-completion-cta {', false)->assertSee('class="contract-completion-cta"', false);
+        $link = ['entity' => 'propiedad', 'entity_id' => $otherProperty->pk_propiedad, 'expected_version_id' => $draft->current_version_id];
+        $this->actingAs($agent)->post(route('contratos.privados.completion.link', $draft), $link)->assertSessionHasErrors('entity');
+        $this->assertNull($draft->fresh()->propiedad_id);
+        $link['entity_id'] = $property->pk_propiedad;
+        $this->actingAs($agent)->post(route('contratos.privados.completion.link', $draft), $link)->assertSessionHasNoErrors();
+        $this->actingAs($agent)->get(route('contratos.privados.completion.show', $draft))->assertSee('Finalizar y publicar contrato');
+        $this->actingAs($agent)->get(route('clientes.show', $client))->assertSee('Contrato pendiente: 1')->assertSee('Continuar contrato');
+        $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])->assertRedirect(route('contratos.privados.completion.success', $draft));
+        $draft->refresh();
+        $this->assertSame($property->pk_propiedad, $draft->contrato->fk_propiedad);
+        $this->assertTrue($property->contratos()->whereKey($draft->contrato_id)->exists());
+        $this->assertDatabaseCount('contract_document_versions', 1);
+        $this->assertSame(1, $google->copyCalls);
+        $this->actingAs($agent)->get(route('clientes.show', $client))->assertSee('Contratos: 1')->assertDontSee('Contrato pendiente:');
+        $this->actingAs($agent)->get(route('contratos.privados.completion.success', $draft))->assertSee('Contrato finalizado')->assertSee('Casa publicación')->assertSee('.contract-completion-cta {', false)->assertSee('class="contract-completion-cta"', false);
+    }
+
+    public function test_completion_suggests_unique_matching_address_without_selecting_it(): void
+    {
+        [$draft, $agent] = $this->completeDraft();
+        $property = $draft->propiedad;
+        $property->update(['alias' => 'EVER 102', 'calle' => 'AV. SERVIDOR PÚBLICO', 'numero_exterior' => '1428', 'numero_interior' => '102']);
+        $payload = $draft->currentVersion->canonical_payload;
+        $payload['leased_property']['address'] = 'AV. SERVIDOR PÚBLICO 1428 - 102, JARDINES DEL VALLE';
+        app(ContractDraftVersioningService::class)->appendVersion($draft, $payload, null, ContractDraftPayload::SCHEMA_VERSION, 'saved', $agent->id);
+        $draft->forceFill(['propiedad_id' => null])->save();
+        $this->actingAs($agent)->get(route('contratos.privados.completion.show', $draft))->assertSee('Propiedad sugerida:')->assertSee('EVER 102')->assertSee('Confirma que corresponde');
+        $this->assertNull($draft->fresh()->propiedad_id);
+    }
+
+    public function test_completion_allows_explicit_client_selection_and_rejects_stale_selection(): void
+    {
+        [$draft, $agent] = $this->completeDraft();
+        $client = $draft->cliente;
+        $draft->forceFill(['cliente_id' => null, 'propiedad_id' => null])->save();
+        $this->actingAs($agent)->get(route('contratos.privados.completion.show', [$draft, 'cliente' => 'Cliente publicación']))->assertSee('Seleccionar cliente');
+        $this->actingAs($agent)->post(route('contratos.privados.completion.link', $draft), ['entity' => 'cliente', 'entity_id' => $client->pk_cliente, 'expected_version_id' => 999])->assertSessionHasErrors('entity');
+        $this->actingAs($agent)->post(route('contratos.privados.completion.link', $draft), ['entity' => 'cliente', 'entity_id' => $client->pk_cliente, 'expected_version_id' => $draft->current_version_id])->assertSessionHasNoErrors();
+        $this->assertSame($client->pk_cliente, $draft->fresh()->cliente_id);
     }
 
     private function draft(): array

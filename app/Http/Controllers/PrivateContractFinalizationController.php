@@ -20,11 +20,11 @@ class PrivateContractFinalizationController extends Controller
         ContractDocumentPayloadBuilder $documents,
         ContractFinalizationService $finalization,
     ): RedirectResponse {
-        abort_unless($draft->source === 'internal', 404);
+        abort_unless(in_array($draft->source, ['internal', 'laravel'], true) && $draft->purpose !== 'revision', 404);
         $data = $request->validate(['expected_version_id' => ['required', 'integer', 'min:1']]);
 
         if ($draft->contrato_id !== null) {
-            return redirect()->route('contratos.index')->with('success', 'Contrato generado correctamente.');
+            return redirect()->route('contratos.privados.completion.success', $draft);
         }
 
         $draft->load('currentVersion');
@@ -34,9 +34,13 @@ class PrivateContractFinalizationController extends Controller
             ]);
         }
 
+        if (! $draft->cliente_id || ! $draft->propiedad_id || ! \App\Models\Propiedad::whereKey($draft->propiedad_id)->where('fk_cliente', $draft->cliente_id)->exists()) {
+            return redirect()->route('contratos.privados.completion.show', $draft)->with('generation_error', 'Selecciona el cliente y una propiedad que le pertenezca.');
+        }
+
         $plan = $documents->build($draft->currentVersion);
         if ($plan['status'] !== 'ready') {
-            return redirect()->route('contratos.privados.wizard.show', [$draft, 'resumen'])
+            return redirect()->route('contratos.privados.completion.show', $draft)
                 ->with('generation_error', 'Completa o revisa la captura antes de generar el contrato.');
         }
 
@@ -52,10 +56,10 @@ class PrivateContractFinalizationController extends Controller
                 'exception' => $exception::class,
             ]);
 
-            return redirect()->route('contratos.privados.wizard.show', [$draft, 'resumen'])
+            return redirect()->route('contratos.privados.completion.show', $draft)
                 ->with('generation_error', 'No fue posible generar el documento del contrato. Puedes volver a intentarlo sin perder la información capturada.');
         }
 
-        return redirect()->route('contratos.index')->with('success', 'Contrato generado correctamente.');
+        return redirect()->route('contratos.privados.completion.success', $draft);
     }
 }

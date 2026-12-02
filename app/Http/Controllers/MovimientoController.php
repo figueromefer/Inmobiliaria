@@ -170,11 +170,11 @@ class MovimientoController extends Controller
         }
 
         if ($newComprobante && $oldComprobante && ! $this->deleteComprobante($oldComprobante, 'No se pudo eliminar el comprobante anterior del movimiento.')) {
-            return redirect()->route('movimientos.index')
+            return redirect()->to(\App\Support\LocalListReturn::url($request->input('return_url'), 'movimientos.index', 'movimiento-'.$movimiento->id))
                 ->with('error', 'El movimiento se actualizó, pero no fue posible eliminar el comprobante anterior.');
         }
 
-        $redirect = redirect()->route('movimientos.index')->with('ok', $message);
+        $redirect = redirect()->to(\App\Support\LocalListReturn::url($request->input('return_url'), 'movimientos.index', 'movimiento-'.$movimiento->id))->with('ok', $message);
         if ($chargeWarning) {
             $redirect->with('warning', $chargeWarning);
         }

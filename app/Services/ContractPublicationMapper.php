@@ -18,6 +18,10 @@ class ContractPublicationMapper
             throw new ContractFinalizationException('El borrador debe tener cliente y propiedad conciliados antes de publicarse.');
         }
 
+        if (! \App\Models\Propiedad::whereKey($draft->propiedad_id)->where('fk_cliente', $draft->cliente_id)->exists()) {
+            throw new ContractFinalizationException('La propiedad debe pertenecer al cliente seleccionado.');
+        }
+
         if ($document->status !== ContractDocumentVersion::STATUS_GENERATED) {
             throw new ContractFinalizationException('El documento contractual no está generado.');
         }

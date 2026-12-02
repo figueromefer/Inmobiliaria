@@ -49,23 +49,23 @@
                     <thead>
                         <tr>
                             <th><x-table.sort-link column="nombre" label="Nombre" :current-sort="$sort" :current-dir="$dir" /></th>
-                            <th>Notas</th>
-                            <th><x-table.sort-link column="correo" label="Correo" :current-sort="$sort" :current-dir="$dir" /></th>
+                            <th>Dirección</th>
+                            <th>Teléfono</th>
                             <th class="adi-table-number">Disponible</th>
                             <th class="adi-table-number">Acciones</th>
                         </tr>
                     </thead>
                     <tbody>
                         @forelse($clientes as $cliente)
-                            <tr>
+                            <tr id="cliente-{{ $cliente->pk_cliente }}">
                                 <td class="font-medium">{{ $cliente->nombre }}</td>
-                                <td>{{ $cliente->notas }}</td>
-                                <td>{{ $cliente->correo }}</td>
+                                <td>{{ $cliente->domicilio ?: '—' }}</td>
+                                <td>{{ $cliente->celular ?: ($cliente->fijo ?: '—') }}</td>
                                 <td class="adi-table-number">${{ number_format((float) ($saldosDisponibles[$cliente->pk_cliente] ?? 0), 2) }}</td>
                                 <td class="adi-table-number"><div class="adi-table-actions">
-                                    <a href="{{ route('clientes.show', $cliente) }}" class="text-indigo-600">Ver</a>
+                                    <a href="{{ route('clientes.show', ['cliente' => $cliente, 'return_url' => request()->getRequestUri()]) }}" class="text-indigo-600">Ver</a>
                                     @can('manage-records')
-                                    <a href="{{ route('clientes.edit', $cliente) }}" class="text-green-600">Editar</a>
+                                    <a href="{{ route('clientes.edit', ['cliente' => $cliente, 'return_url' => request()->getRequestUri()]) }}" class="text-green-600">Editar</a>
                                     @endcan
                                     @can('delete-anything')
                                         <form action="{{ route('clientes.destroy', $cliente) }}" method="POST" class="inline" onsubmit="return confirm('{{ $cliente->contratos_count > 0 ? 'Este cliente tiene '.$cliente->contratos_count.' contrato(s). Se archivará el cliente y también sus contratos asociados. Los movimientos/documentos no se borrarán. ¿Continuar?' : 'Se archivará este cliente. ¿Continuar?' }}');">
