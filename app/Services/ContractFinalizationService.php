@@ -30,8 +30,9 @@ class ContractFinalizationService
         if (! $document || $document->status !== ContractDocumentVersion::STATUS_GENERATED) throw new ContractFinalizationException('Genera y revisa el documento antes de finalizar.');
         $this->reviews->assertDriveUnchanged($document);
         $checkedDriveVersion = $document->reviewed_drive_version;
+        $checkedDocsRevision = $document->reviewed_docs_revision_id;
 
-        return DB::transaction(function () use ($draft, $expectedDraftVersionId, $actorId, $document, $checkedDriveVersion): Contrato {
+        return DB::transaction(function () use ($draft, $expectedDraftVersionId, $actorId, $document, $checkedDriveVersion, $checkedDocsRevision): Contrato {
             $locked = ContractDraft::query()->lockForUpdate()->findOrFail($draft->id);
             if ($locked->contrato_id !== null) return Contrato::find($locked->contrato_id) ?? throw new ContractFinalizationException('La referencia del contrato publicado es inconsistente.');
             if (in_array($locked->status, [ContractDraft::STATUS_PUBLISHED, ContractDraft::STATUS_CANCELLED, ContractDraft::STATUS_SUPERSEDED], true) || $locked->purpose === 'revision') throw new ContractFinalizationException('El contrato no puede finalizarse desde esta pantalla.');
@@ -41,7 +42,7 @@ class ContractFinalizationService
             $latestId = ContractDocumentVersion::where('contract_draft_version_id', $version->id)->latest('document_version')->value('id');
             if ((int) $version->contract_draft_id !== (int) $locked->id || (int) $doc->contract_draft_version_id !== (int) $version->id
                 || (int) $latestId !== (int) $doc->id || $doc->status !== ContractDocumentVersion::STATUS_GENERATED
-                || ! $doc->reviewed_at || ! $doc->reviewed_by || $doc->reviewed_drive_version !== $checkedDriveVersion
+                || ! $doc->reviewed_at || ! $doc->reviewed_by || $doc->reviewed_drive_version !== $checkedDriveVersion || ! $checkedDocsRevision || $doc->reviewed_docs_revision_id !== $checkedDocsRevision
                 || $doc->snapshot_hash !== $version->payload_hash || ! ContractManualReviewService::hasValidIdentity($doc) || $doc->url !== $document->url || $doc->drive_file_id !== $document->drive_file_id) {
                 throw new ContractFinalizationException('El documento revisado cambió. Revísalo y confírmalo nuevamente.');
             }

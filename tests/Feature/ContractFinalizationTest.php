@@ -130,7 +130,7 @@ class ContractFinalizationTest extends TestCase
         $this->assertDatabaseCount('contratos', 0);
         $google->failOperations = false;
         $doc = app(GoogleContractDocumentRenderer::class)->generate($doc);
-        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new class extends \App\Services\ContractDriveMetadataService { public function read(string $id): array { return ['version' => '1', 'modifiedTime' => '2026-01-01T00:00:00Z', 'mimeType' => 'application/vnd.google-apps.document']; } });
+        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new class extends \App\Services\ContractDriveMetadataService { public function read(string $id): array { return ['version' => '1', 'revisionId' => 'rev-1', 'modifiedTime' => '2026-01-01T00:00:00Z', 'mimeType' => 'application/vnd.google-apps.document']; } });
         app(\App\Services\ContractManualReviewService::class)->confirm($draft, $doc, $draft->current_version_id, $actor, Request::create('/'));
         $this->assertNotNull($service->finalize($draft, $draft->current_version_id, $actor->id)->id);
         $this->assertDatabaseCount('contract_document_versions', 1);
@@ -236,7 +236,7 @@ class ContractFinalizationTest extends TestCase
     private function service(PublicationGoogleClient $google, ?ContractPublicationMapper $mapper = null): ContractFinalizationService
     {
         $this->app->instance(GoogleContractDocumentClient::class, $google);
-        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new class extends \App\Services\ContractDriveMetadataService { public function read(string $id): array { return ['version' => '1', 'modifiedTime' => '2026-01-01T00:00:00Z', 'mimeType' => 'application/vnd.google-apps.document']; } });
+        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new class extends \App\Services\ContractDriveMetadataService { public function read(string $id): array { return ['version' => '1', 'revisionId' => 'rev-1', 'modifiedTime' => '2026-01-01T00:00:00Z', 'mimeType' => 'application/vnd.google-apps.document']; } });
         config(['services.google_contracts.templates.lease_without_guarantor' => 'template-pf', 'services.google_contracts.templates.lease_with_guarantor' => 'template-pm', 'services.google_contracts.destination_folder_id' => 'parent-folder']);
 
         return new ContractFinalizationService(

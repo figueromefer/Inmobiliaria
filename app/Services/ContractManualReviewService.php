@@ -43,20 +43,20 @@ class ContractManualReviewService
                 throw new ContractFinalizationException('El documento o los datos cambiaron. Recarga y revisa la versión actual.');
             }
             $before = $doc->reviewed_at ? 'reviewed' : 'generated';
-            $doc->forceFill(['reviewed_by' => $actor->id, 'reviewed_at' => now(), 'reviewed_drive_version' => $metadata['version'], 'reviewed_drive_modified_at' => Carbon::parse($metadata['modifiedTime'])])->save();
+            $doc->forceFill(['reviewed_by' => $actor->id, 'reviewed_at' => now(), 'reviewed_drive_version' => $metadata['version'], 'reviewed_docs_revision_id' => $metadata['revisionId'], 'reviewed_drive_modified_at' => Carbon::parse($metadata['modifiedTime'])])->save();
             $this->log($locked, $doc, $actor->id, 'contract_document_manual_review_confirmed', $before, 'reviewed', $request);
         });
     }
 
     public function assertDriveUnchanged(ContractDocumentVersion $doc): void
     {
-        if (! self::hasValidIdentity($doc) || ! $doc->reviewed_at || ! $doc->reviewed_by || ! $doc->reviewed_drive_version || ! $doc->drive_file_id) throw new ContractFinalizationException('Primero confirma que revisaste el documento en Drive.');
+        if (! self::hasValidIdentity($doc) || ! $doc->reviewed_at || ! $doc->reviewed_by || ! $doc->reviewed_drive_version || ! $doc->reviewed_docs_revision_id || ! $doc->drive_file_id) throw new ContractFinalizationException('Primero confirma que revisaste el documento en Drive.');
         $metadata = $this->drive->read($doc->drive_file_id);
-        if ($metadata['version'] !== $doc->reviewed_drive_version) throw new ContractFinalizationException('El documento cambió en Drive después de la revisión. Revísalo y confírmalo nuevamente.');
+        if ($metadata['version'] !== $doc->reviewed_drive_version || $metadata['revisionId'] !== $doc->reviewed_docs_revision_id) throw new ContractFinalizationException('El documento cambió en Drive después de la revisión. Revísalo y confírmalo nuevamente.');
     }
 
     public function log(ContractDraft $draft, ContractDocumentVersion $doc, ?int $actorId, string $action, string $before, string $after, ?Request $request = null): void
     {
-        ActivityLog::create(['user_id' => $actorId, 'action' => $action, 'model_type' => ContractDraft::class, 'model_id' => $draft->id, 'module' => 'Contrato', 'old_values' => ['status' => $before], 'new_values' => ['status' => $after, 'draft_id' => $draft->id, 'contract_draft_version_id' => $doc->contract_draft_version_id, 'contract_document_version_id' => $doc->id, 'drive_file_id' => $doc->drive_file_id, 'drive_version' => $doc->reviewed_drive_version, 'drive_modified_at' => $doc->reviewed_drive_modified_at?->toISOString()], 'ip_address' => $request?->ip(), 'user_agent' => $request?->userAgent()]);
+        ActivityLog::create(['user_id' => $actorId, 'action' => $action, 'model_type' => ContractDraft::class, 'model_id' => $draft->id, 'module' => 'Contrato', 'old_values' => ['status' => $before], 'new_values' => ['status' => $after, 'draft_id' => $draft->id, 'contract_draft_version_id' => $doc->contract_draft_version_id, 'contract_document_version_id' => $doc->id, 'drive_file_id' => $doc->drive_file_id, 'drive_version' => $doc->reviewed_drive_version, 'docs_revision_id' => $doc->reviewed_docs_revision_id, 'drive_modified_at' => $doc->reviewed_drive_modified_at?->toISOString()], 'ip_address' => $request?->ip(), 'user_agent' => $request?->userAgent()]);
     }
 }

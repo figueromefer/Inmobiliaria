@@ -18,7 +18,7 @@ trait PreparesReviewedContractDocument
     {
         $draft->refresh()->load('currentVersion');
         $this->app->bind(ContractDriveMetadataService::class, fn () => new class extends ContractDriveMetadataService {
-            public function read(string $fileId): array { return ['version' => '1', 'modifiedTime' => '2026-01-01T00:00:00Z', 'mimeType' => 'application/vnd.google-apps.document']; }
+            public function read(string $fileId): array { return ['version' => '1', 'revisionId' => 'rev-1', 'modifiedTime' => '2026-01-01T00:00:00Z', 'mimeType' => 'application/vnd.google-apps.document']; }
         });
         $plan = app(ContractDocumentPayloadBuilder::class)->build($draft->currentVersion);
         $doc = app(ContractDocumentVersioningService::class)->createVersionForExpectedCurrentDraft($draft, $draft->current_version_id, $plan['template_key'], $plan['template_id'], (string) Str::uuid(), $actor->id);

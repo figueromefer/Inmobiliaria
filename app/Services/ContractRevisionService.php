@@ -28,7 +28,8 @@ class ContractRevisionService
         if (! $document || $document->status !== ContractDocumentVersion::STATUS_GENERATED) throw new ContractFinalizationException('Genera y revisa el documento antes de publicar.');
         $this->reviews->assertDriveUnchanged($document);
         $checkedVersion = $document->reviewed_drive_version;
-        return DB::transaction(function () use ($draft, $expectedVersionId, $actorId, $document, $checkedVersion) {
+        $checkedDocsRevision = $document->reviewed_docs_revision_id;
+        return DB::transaction(function () use ($draft, $expectedVersionId, $actorId, $document, $checkedVersion, $checkedDocsRevision) {
             $locked = ContractDraft::query()->lockForUpdate()->findOrFail($draft->id);
             $contract = Contrato::query()->lockForUpdate()->findOrFail($locked->editing_contract_id);
             if ($locked->status === ContractDraft::STATUS_PUBLISHED) return $contract;
@@ -39,7 +40,7 @@ class ContractRevisionService
             $latest = ContractDocumentVersion::where('contract_draft_version_id', $version->id)->latest('document_version')->value('id');
             if ((int) $version->contract_draft_id !== (int) $locked->id || (int) $doc->contract_draft_version_id !== (int) $version->id
                 || (int) $latest !== (int) $doc->id || $doc->status !== ContractDocumentVersion::STATUS_GENERATED
-                || ! $doc->reviewed_at || ! $doc->reviewed_by || $doc->reviewed_drive_version !== $checkedVersion
+                || ! $doc->reviewed_at || ! $doc->reviewed_by || $doc->reviewed_drive_version !== $checkedVersion || ! $checkedDocsRevision || $doc->reviewed_docs_revision_id !== $checkedDocsRevision
                 || $doc->snapshot_hash !== $version->payload_hash || ! ContractManualReviewService::hasValidIdentity($doc) || $doc->url !== $document->url || $doc->drive_file_id !== $document->drive_file_id) throw new ContractFinalizationException('El documento revisado cambió. Revísalo y confírmalo nuevamente.');
             $plan = $this->documents->build($version);
             if ($plan['status'] !== 'ready' || $doc->template_key !== $plan['template_key']) throw new ContractFinalizationException('Los datos del contrato requieren revisión.');

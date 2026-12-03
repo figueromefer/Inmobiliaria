@@ -11,6 +11,7 @@ return new class extends Migration {
             $table->foreignId('reviewed_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamp('reviewed_at')->nullable();
             $table->string('reviewed_drive_version')->nullable();
+            $table->string('reviewed_docs_revision_id')->nullable();
             $table->timestamp('reviewed_drive_modified_at')->nullable();
         });
     }
@@ -18,7 +19,7 @@ return new class extends Migration {
     {
         Schema::table('contract_document_versions', function (Blueprint $table) {
             $table->dropConstrainedForeignId('reviewed_by');
-            $table->dropColumn(['reviewed_at', 'reviewed_drive_version', 'reviewed_drive_modified_at']);
+            $table->dropColumn(['reviewed_at', 'reviewed_drive_version', 'reviewed_docs_revision_id', 'reviewed_drive_modified_at']);
         });
     }
 };

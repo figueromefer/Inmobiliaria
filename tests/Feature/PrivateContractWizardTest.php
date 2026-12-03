@@ -166,7 +166,7 @@ class PrivateContractWizardTest extends TestCase
         $google->fail = false;
         $this->actingAs($agent)->post(route('contratos.borradores.document-preview.retry', [$draft, $doc]))->assertRedirect();
         $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new class extends \App\Services\ContractDriveMetadataService {
-            public function read(string $fileId): array { return ['version' => '1', 'modifiedTime' => '2026-01-01T00:00:00Z']; }
+            public function read(string $fileId): array { return ['version' => '1', 'revisionId' => 'rev-1', 'modifiedTime' => '2026-01-01T00:00:00Z']; }
         });
         $this->actingAs($agent)->post(route('contratos.borradores.document-preview.review', [$draft, $doc]), ['expected_version_id' => $draft->current_version_id])->assertRedirect();
         $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])
@@ -528,7 +528,7 @@ class PrivateContractWizardTest extends TestCase
         $this->assertNull($draft->fresh()->propiedad_id);
         $link['entity_id'] = $property->pk_propiedad;
         $this->actingAs($agent)->post(route('contratos.privados.completion.link', $draft), $link)->assertSessionHasNoErrors();
-        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new class extends \App\Services\ContractDriveMetadataService { public function read(string $fileId): array { return ['version' => '1', 'modifiedTime' => '2026-01-01T00:00:00Z']; } });
+        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new class extends \App\Services\ContractDriveMetadataService { public function read(string $fileId): array { return ['version' => '1', 'revisionId' => 'rev-1', 'modifiedTime' => '2026-01-01T00:00:00Z']; } });
         $doc = ContractDocumentVersion::query()->latest('id')->firstOrFail();
         $this->actingAs($agent)->post(route('contratos.borradores.document-preview.review', [$draft, $doc]), ['expected_version_id' => $draft->current_version_id])->assertRedirect();
         $this->actingAs($agent)->get(route('contratos.privados.completion.show', $draft))->assertSee('Finalizar y publicar contrato');

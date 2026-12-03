@@ -95,8 +95,10 @@ class ContractDocumentPreviewTest extends TestCase
         $this->actingAs($actor)->get(route('contratos.borradores.document-preview', $draft))->assertOk()->assertSee('Editar borrador en Drive')->assertSee('Documento revisado y listo');
         $this->assertDatabaseCount('contratos', 0);
         $this->actingAs($actor)->post(route('contratos.borradores.document-preview.review', [$draft, $doc]), ['expected_version_id' => $draft->current_version_id])->assertRedirect();
+        $this->assertSame('rev-1', $doc->fresh()->reviewed_docs_revision_id);
         $this->assertDatabaseHas('activity_logs', ['action' => 'contract_document_manual_review_confirmed', 'model_id' => $draft->id]);
         $this->assertDatabaseCount('contratos', 0);
+        $this->mock(\App\Services\GoogleContractDocumentRenderer::class)->shouldNotReceive('generate');
         $this->actingAs($actor)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])->assertRedirect(route('contratos.privados.completion.success', $draft));
         $contract = $draft->fresh()->contrato;
         $this->assertSame($doc->id, $contract->contract_document_version_id);
@@ -125,10 +127,10 @@ class ContractDocumentPreviewTest extends TestCase
         $this->actingAs($actor)->post(route('contratos.borradores.document-preview.generate', $draft), $intent)->assertRedirect();
         $doc = ContractDocumentVersion::sole();
         $this->actingAs($actor)->post(route('contratos.borradores.document-preview.review', [$draft, $doc]), ['expected_version_id' => $draft->current_version_id])->assertRedirect();
-        $metadata->version = '2';
+        $metadata->revision = 'rev-2';
         $this->actingAs($actor)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])->assertSessionHas('generation_error');
         $this->assertDatabaseCount('contratos', 0);
-        $metadata->version = '1';
+        $metadata->revision = 'rev-1';
         $v = app(ContractDraftVersioningService::class)->appendVersion($draft, $draft->currentVersion->canonical_payload, null, ContractDraftPayload::SCHEMA_VERSION, 'saved', $actor->id);
         $this->actingAs($actor)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $v->id])->assertSessionHas('generation_error');
         $this->assertDatabaseCount('contratos', 0);
@@ -146,10 +148,22 @@ class ContractDocumentPreviewTest extends TestCase
     public function test_drive_metadata_is_verified_and_errors_fail_closed(): void
     {
         $this->mock(\App\Services\GoogleServiceAccountTokenProvider::class)->shouldReceive('accessToken')->andReturn('test-token');
-        \Illuminate\Support\Facades\Http::fake(['www.googleapis.com/*' => \Illuminate\Support\Facades\Http::sequence()->push(['id' => 'file-1', 'mimeType' => 'application/vnd.google-apps.document', 'modifiedTime' => '2026-01-01T00:00:00Z', 'version' => '42', 'trashed' => false], 200)->push(['error' => 'unavailable'], 503)]);
+        \Illuminate\Support\Facades\Http::fake(['www.googleapis.com/*' => \Illuminate\Support\Facades\Http::sequence()->push(['id' => 'file-1', 'mimeType' => 'application/vnd.google-apps.document', 'modifiedTime' => '2026-01-01T00:00:00Z', 'version' => '42', 'trashed' => false], 200)->push(['error' => 'unavailable'], 503), 'docs.googleapis.com/*' => \Illuminate\Support\Facades\Http::response(['revisionId' => 'rev-42'], 200)]);
         $metadata = app(\App\Services\ContractDriveMetadataService::class)->read('file-1');
         $this->assertSame('42', $metadata['version']);
+        $this->assertSame('rev-42', $metadata['revisionId']);
         \Illuminate\Support\Facades\Http::assertSent(fn ($request) => $request->hasHeader('Authorization', 'Bearer test-token') && str_contains($request->url(), 'files/file-1'));
+        $this->expectException(\App\Exceptions\ContractFinalizationException::class);
+        app(\App\Services\ContractDriveMetadataService::class)->read('file-1');
+    }
+
+    public function test_drive_metadata_fails_closed_when_docs_revision_is_unavailable(): void
+    {
+        $this->mock(\App\Services\GoogleServiceAccountTokenProvider::class)->shouldReceive('accessToken')->andReturn('test-token');
+        \Illuminate\Support\Facades\Http::fake([
+            'www.googleapis.com/*' => \Illuminate\Support\Facades\Http::response(['id' => 'file-1', 'mimeType' => 'application/vnd.google-apps.document', 'modifiedTime' => '2026-01-01T00:00:00Z', 'version' => '42'], 200),
+            'docs.googleapis.com/*' => \Illuminate\Support\Facades\Http::response(['error' => 'unavailable'], 503),
+        ]);
         $this->expectException(\App\Exceptions\ContractFinalizationException::class);
         app(\App\Services\ContractDriveMetadataService::class)->read('file-1');
     }
@@ -552,5 +566,6 @@ class FakeGoogleContractDocumentClient implements GoogleContractDocumentClient
 class FakeReviewedDriveMetadata extends \App\Services\ContractDriveMetadataService
 {
     public string $version = '1';
-    public function read(string $fileId): array { return ['version' => $this->version, 'modifiedTime' => '2026-01-01T00:00:00Z', 'mimeType' => 'application/vnd.google-apps.document']; }
+    public string $revision = 'rev-1';
+    public function read(string $fileId): array { return ['version' => $this->version, 'revisionId' => $this->revision, 'modifiedTime' => '2026-01-01T00:00:00Z', 'mimeType' => 'application/vnd.google-apps.document']; }
 }
