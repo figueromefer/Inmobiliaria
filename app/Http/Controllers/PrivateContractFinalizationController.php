@@ -57,7 +57,7 @@ class PrivateContractFinalizationController extends Controller
             ]);
 
             return redirect()->route('contratos.privados.completion.show', $draft)
-                ->with('generation_error', 'No fue posible generar el documento del contrato. Puedes volver a intentarlo sin perder la información capturada.');
+                ->with('generation_error', $exception->getMessage());
         }
 
         return redirect()->route('contratos.privados.completion.success', $draft);

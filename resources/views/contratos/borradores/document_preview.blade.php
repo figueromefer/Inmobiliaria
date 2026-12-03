@@ -40,12 +40,30 @@
     @endphp
     <div class="max-w-6xl mx-auto mt-6 space-y-4">
         <nav aria-label="Progreso del contrato" class="bg-white rounded shadow p-4 text-sm font-semibold">1. Datos del contrato ✓ &nbsp; → &nbsp; 2. Documento {{ $documentVersions->contains('status', 'generated') ? 'generado ✓' : 'pendiente' }} &nbsp; → &nbsp; 3. Vincular y revisar &nbsp; → &nbsp; 4. Publicar contrato</nav>
-        @if($draft->contrato_id === null && $draft->purpose !== 'revision' && in_array($draft->source, ['internal', 'laravel'], true) && $documentVersions->contains('status', 'generated'))
-            <div class="rounded border border-amber-300 bg-amber-50 p-5"><h3 class="font-bold text-lg">Documento generado correctamente.</h3><p>El contrato todavía no está finalizado. Para que quede registrado y vinculado a la propiedad, falta completar el último paso.</p><a href="{{ route('contratos.privados.completion.show', $draft) }}" class="document-continue-button mt-4">Finalizar y publicar contrato</a></div>
+        @if($hasOlderReviewed && ! $latestDocument?->reviewed_at)
+            <div class="rounded border border-amber-300 bg-amber-50 p-5"><strong>Los datos cambiaron después de revisar el documento.</strong> El documento revisado pertenece a una versión anterior del contrato. Genera y revisa una nueva versión; la anterior se conservará.</div>
+        @endif
+        @if($latestDocument && in_array($draft->source, ['internal', 'laravel', 'revision'], true))
+            <div class="bg-white p-5 rounded shadow space-y-3">
+                <h3 class="font-bold text-lg">{{ $latestDocument->reviewed_at ? 'Documento revisado ✓' : 'Documento generado — pendiente de revisión' }}</h3>
+                <p>El contrato todavía no está finalizado. Revisa el documento en Drive; los cambios manuales no actualizan los datos guardados en el sistema.</p>
+                @if($editableUrl)<a href="{{ $editableUrl }}" target="_blank" rel="noopener noreferrer" class="document-continue-button">Editar borrador en Drive</a>@endif
+                @if(! $editableUrl)<p>El enlace del documento no coincide con el archivo registrado. Solicita ayuda antes de continuar.</p>@endif
+                @if($editableUrl)<form method="POST" action="{{ route('contratos.borradores.document-preview.review', [$draft, $latestDocument]) }}" onsubmit="return confirm('Confirmo que revisé el documento en Drive y que ésta es la versión que debe conservarse como documento final.');">@csrf<input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><button type="submit" class="document-generate-button">Documento revisado y listo</button></form>@endif
+                @if($latestDocument->reviewed_at)
+                    @if($draft->purpose === 'revision')<form method="POST" action="{{ route('contratos.privados.revision.publish', $draft) }}">@csrf<input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><button class="document-continue-button">Publicar cambios</button></form>
+                    @else<a href="{{ route('contratos.privados.completion.show', $draft) }}" class="document-continue-button">Finalizar y publicar contrato</a>@endif
+                @endif
+                <p>Si generas un nuevo documento, las modificaciones manuales no se copiarán. El documento revisado anterior se conservará.</p>
+                <form method="POST" action="{{ route('contratos.borradores.document-preview.generate', $draft) }}" onsubmit="return confirm('Se creará un documento nuevo sin las modificaciones manuales. ¿Continuar?');">@csrf<input type="hidden" name="expected_draft_version_id" value="{{ $draft->current_version_id }}"><input type="hidden" name="idempotency_key" value="{{ $idempotencyKey }}"><input type="hidden" name="new_version" value="1"><button type="submit" class="document-retry-button">Generar nueva versión</button></form>
+            </div>
+        @endif
+        @if(! $documentVersions->contains('status', \App\Models\ContractDocumentVersion::STATUS_GENERATED))
+            <div class="bg-white p-5 rounded shadow"><h3 class="font-semibold text-lg">Vista del documento</h3><p class="mt-2 text-gray-700">Aún no se ha generado un documento para la versión actual. Para verlo con su formato contractual, completa los datos indicados y genera el documento.</p></div>
         @endif
         <div class="bg-white p-5 rounded shadow">
-            @if($draft->contrato_id === null && $draft->purpose !== 'revision' && in_array($draft->source, ['internal', 'laravel'], true) && $documentVersions->contains('status', 'generated'))
-                <p class="text-gray-700">El documento está disponible abajo. Continúa para registrar el contrato.</p>
+            @if($latestDocument && in_array($draft->source, ['internal', 'laravel', 'revision'], true))
+                <p class="text-gray-700">Edita y confirma el documento antes de finalizar.</p>
             @elseif($document['status'] === 'blocked')
                 <h3 class="font-semibold text-lg text-orange-900">El contrato todavía no está listo para generarse.</h3>
                 <p class="mt-2 text-gray-700">Completa los siguientes datos:</p>
@@ -65,13 +83,14 @@
                 </ul>
                 <a href="{{ route('contratos.borradores.wizard.show', [$draft, 'uso']) }}" class="document-continue-button mt-5">Continuar captura</a>
             @elseif($document['status'] === 'ready')
-                <h3 class="font-semibold text-lg text-green-900">{{ $draft->purpose === 'revision' ? 'La revisión está lista para publicarse.' : 'El contrato está listo para generarse.' }}</h3>
-                <p class="mt-2 text-gray-700">{{ $draft->purpose === 'revision' ? 'Al continuar se generará la nueva versión del documento y se aplicarán los cambios al contrato definitivo.' : 'Revisa la información antes de generar el documento.' }}</p>
-                <form method="POST" action="{{ route('contratos.borradores.document-preview.generate', $draft) }}" class="mt-4" data-document-generation-form data-revision="{{ $draft->purpose === 'revision' ? 'true' : 'false' }}">
+                <h3 class="font-semibold text-lg text-green-900">El contrato está listo para generarse.</h3>
+                <p class="mt-2 text-gray-700">Revisa la información antes de generar el documento.</p>
+                <form method="POST" action="{{ route('contratos.borradores.document-preview.generate', $draft) }}" class="mt-4" data-document-generation-form data-revision="false" @if($hasReviewed) onsubmit="return confirm('Se creará un documento nuevo sin las modificaciones manuales. ¿Continuar?');" @endif>
                     @csrf
                     <input type="hidden" name="expected_draft_version_id" value="{{ $draft->currentVersion->id }}">
                     <input type="hidden" name="idempotency_key" value="{{ $idempotencyKey }}">
-                    <button type="submit" class="document-generate-button">{{ $draft->purpose === 'revision' ? 'Generar y publicar cambios' : 'Generar documento' }}</button>
+                    @if($hasReviewed)<input type="hidden" name="new_version" value="1">@endif
+                    <button type="submit" class="document-generate-button">Generar documento</button>
                 </form>
             @endif
         </div>
@@ -82,7 +101,7 @@
                     @foreach($documentVersions as $documentVersion)
                         <li class="border-t pt-2">
                             <b>Documento {{ $documentVersion->document_version }}</b> — {{ $documentVersion->status === \App\Models\ContractDocumentVersion::STATUS_GENERATED ? 'Generado' : ($documentVersion->status === \App\Models\ContractDocumentVersion::STATUS_FAILED ? 'Error al generar' : 'En preparación') }}
-                            @if($documentVersion->url)
+                            @if(\App\Services\ContractManualReviewService::hasValidIdentity($documentVersion))
                                 <a class="ml-2 text-blue-700 underline" target="_blank" rel="noopener noreferrer" href="{{ $documentVersion->url }}">Ver documento</a>
                             @endif
                             @if(is_string($documentVersion->drive_folder_id) && preg_match('/^[A-Za-z0-9_-]+$/', $documentVersion->drive_folder_id))

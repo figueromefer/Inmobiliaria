@@ -50,6 +50,148 @@ class ContractDocumentPreviewTest extends TestCase
         $this->assertDatabaseCount('contract_document_versions', 1);
     }
 
+    public function test_list_opens_only_current_generated_document_and_keeps_separate_details(): void
+    {
+        $actor = User::factory()->create(['role' => User::ROLE_AGENT]);
+        $draft = $this->draft($actor);
+        $this->actingAs($actor)->get(route('contratos.borradores.index'))->assertOk()
+            ->assertSee('href="'.route('contratos.borradores.document-preview', $draft).'"', false)
+            ->assertSee('Ver borrador')->assertSee('Ver detalles')
+            ->assertSee(route('contratos.borradores.show', $draft), false);
+        $this->actingAs($actor)->get(route('contratos.borradores.document-preview', $draft))->assertOk()
+            ->assertSee('Aún no se ha generado un documento para la versión actual');
+        $this->assertDatabaseCount('contratos', 0);
+        $this->assertDatabaseCount('contract_document_versions', 0);
+
+        $google = new FakeGoogleContractDocumentClient();
+        $this->app->instance(GoogleContractDocumentClient::class, $google);
+        config(['services.google_contracts.templates.lease_without_guarantor' => 'template-without-guarantor', 'services.google_contracts.destination_folder_id' => 'sandbox-folder']);
+        $intent = ['expected_draft_version_id' => $draft->current_version_id, 'idempotency_key' => '1df6cc8c-5ac4-4c1f-8e50-bbf312198b5d'];
+        $this->actingAs($actor)->post(route('contratos.borradores.document-preview.generate', $draft), $intent)->assertRedirect();
+        $this->actingAs($actor)->get(route('contratos.borradores.index'))->assertSee('href="https://docs.google.com/document/d/copy-1/edit"', false)->assertSee('Ver detalles');
+        $this->assertDatabaseCount('contratos', 0);
+
+        app(ContractDraftVersioningService::class)->appendVersion($draft, $draft->currentVersion->canonical_payload, null, ContractDraftPayload::SCHEMA_VERSION, 'saved', $actor->id);
+        $this->actingAs($actor)->get(route('contratos.borradores.index'))
+            ->assertSee('href="'.route('contratos.borradores.document-preview', $draft).'"', false)
+            ->assertDontSee('href="https://docs.google.com/document/d/copy-1/edit"', false);
+        $this->assertDatabaseCount('contratos', 0);
+    }
+
+    public function test_reviewed_document_is_finalized_without_another_google_copy_and_is_audited(): void
+    {
+        $actor = User::factory()->create(['role' => User::ROLE_AGENT]);
+        $draft = $this->draft($actor);
+        $cliente = Cliente::create(['nombre' => 'Cliente prueba', 'rfc' => 'XAXX010101000', 'domicilio' => 'Calle']);
+        $propiedad = Propiedad::create(['fk_cliente' => $cliente->pk_cliente, 'alias' => 'Propiedad prueba']);
+        $draft->forceFill(['cliente_id' => $cliente->pk_cliente, 'propiedad_id' => $propiedad->pk_propiedad])->save();
+        $google = new FakeGoogleContractDocumentClient();
+        $this->app->instance(GoogleContractDocumentClient::class, $google);
+        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new FakeReviewedDriveMetadata());
+        config(['services.google_contracts.templates.lease_without_guarantor' => 'template-without-guarantor', 'services.google_contracts.destination_folder_id' => 'sandbox-folder']);
+        $intent = ['expected_draft_version_id' => $draft->current_version_id, 'idempotency_key' => '1df6cc8c-5ac4-4c1f-8e50-bbf312198b5d'];
+        $this->actingAs($actor)->post(route('contratos.borradores.document-preview.generate', $draft), $intent)->assertRedirect();
+        $doc = ContractDocumentVersion::sole();
+        $this->actingAs($actor)->get(route('contratos.borradores.document-preview', $draft))->assertOk()->assertSee('Editar borrador en Drive')->assertSee('Documento revisado y listo');
+        $this->assertDatabaseCount('contratos', 0);
+        $this->actingAs($actor)->post(route('contratos.borradores.document-preview.review', [$draft, $doc]), ['expected_version_id' => $draft->current_version_id])->assertRedirect();
+        $this->assertDatabaseHas('activity_logs', ['action' => 'contract_document_manual_review_confirmed', 'model_id' => $draft->id]);
+        $this->assertDatabaseCount('contratos', 0);
+        $this->actingAs($actor)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])->assertRedirect(route('contratos.privados.completion.success', $draft));
+        $contract = $draft->fresh()->contrato;
+        $this->assertSame($doc->id, $contract->contract_document_version_id);
+        $this->assertSame($doc->url, $contract->urldoc);
+        $this->assertSame($propiedad->pk_propiedad, $contract->fk_propiedad);
+        $this->assertSame(['copy-1'], $google->operationDocumentIds);
+        $this->assertDatabaseCount('contract_document_versions', 1);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'contract_finalized_with_reviewed_document', 'model_id' => $draft->id]);
+        $this->actingAs($actor)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])->assertRedirect();
+        $this->assertDatabaseCount('contratos', 1);
+    }
+
+    public function test_changing_draft_or_drive_after_review_blocks_publication_and_new_copy_preserves_old_one(): void
+    {
+        $actor = User::factory()->create(['role' => User::ROLE_AGENT]);
+        $draft = $this->draft($actor);
+        $cliente = Cliente::create(['nombre' => 'Cliente', 'rfc' => 'XAXX010101000', 'domicilio' => 'Calle']);
+        $propiedad = Propiedad::create(['fk_cliente' => $cliente->pk_cliente, 'alias' => 'Casa']);
+        $draft->forceFill(['cliente_id' => $cliente->pk_cliente, 'propiedad_id' => $propiedad->pk_propiedad])->save();
+        $google = new FakeGoogleContractDocumentClient();
+        $this->app->instance(GoogleContractDocumentClient::class, $google);
+        $metadata = new FakeReviewedDriveMetadata();
+        $this->app->instance(\App\Services\ContractDriveMetadataService::class, $metadata);
+        config(['services.google_contracts.templates.lease_without_guarantor' => 'template', 'services.google_contracts.destination_folder_id' => 'sandbox-folder']);
+        $intent = ['expected_draft_version_id' => $draft->current_version_id, 'idempotency_key' => '1df6cc8c-5ac4-4c1f-8e50-bbf312198b5d'];
+        $this->actingAs($actor)->post(route('contratos.borradores.document-preview.generate', $draft), $intent)->assertRedirect();
+        $doc = ContractDocumentVersion::sole();
+        $this->actingAs($actor)->post(route('contratos.borradores.document-preview.review', [$draft, $doc]), ['expected_version_id' => $draft->current_version_id])->assertRedirect();
+        $metadata->version = '2';
+        $this->actingAs($actor)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])->assertSessionHas('generation_error');
+        $this->assertDatabaseCount('contratos', 0);
+        $metadata->version = '1';
+        $v = app(ContractDraftVersioningService::class)->appendVersion($draft, $draft->currentVersion->canonical_payload, null, ContractDraftPayload::SCHEMA_VERSION, 'saved', $actor->id);
+        $this->actingAs($actor)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $v->id])->assertSessionHas('generation_error');
+        $this->assertDatabaseCount('contratos', 0);
+        $this->actingAs($actor)->get(route('contratos.borradores.document-preview', $draft))->assertSee('Los datos cambiaron después de revisar el documento.');
+        $this->actingAs($actor)->post(route('contratos.borradores.document-preview.generate', $draft), ['expected_draft_version_id' => $v->id, 'idempotency_key' => '58f6cc8c-5ac4-4c1f-8e50-bbf312198b5d', 'new_version' => 1])->assertRedirect();
+        $this->assertDatabaseCount('contract_document_versions', 2);
+        $this->assertNotNull($doc->fresh()->reviewed_at);
+        $this->assertSame('copy-1', $doc->fresh()->drive_file_id);
+        $this->assertSame('copy-2', ContractDocumentVersion::where('contract_draft_version_id', $v->id)->sole()->drive_file_id);
+        $this->assertCount(2, $google->copiedTemplateIds);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'contract_document_new_version_requested', 'model_id' => $draft->id]);
+        $this->assertDatabaseCount('contratos', 0);
+    }
+
+    public function test_drive_metadata_is_verified_and_errors_fail_closed(): void
+    {
+        $this->mock(\App\Services\GoogleServiceAccountTokenProvider::class)->shouldReceive('accessToken')->andReturn('test-token');
+        \Illuminate\Support\Facades\Http::fake(['www.googleapis.com/*' => \Illuminate\Support\Facades\Http::sequence()->push(['id' => 'file-1', 'mimeType' => 'application/vnd.google-apps.document', 'modifiedTime' => '2026-01-01T00:00:00Z', 'version' => '42', 'trashed' => false], 200)->push(['error' => 'unavailable'], 503)]);
+        $metadata = app(\App\Services\ContractDriveMetadataService::class)->read('file-1');
+        $this->assertSame('42', $metadata['version']);
+        \Illuminate\Support\Facades\Http::assertSent(fn ($request) => $request->hasHeader('Authorization', 'Bearer test-token') && str_contains($request->url(), 'files/file-1'));
+        $this->expectException(\App\Exceptions\ContractFinalizationException::class);
+        app(\App\Services\ContractDriveMetadataService::class)->read('file-1');
+    }
+
+    public function test_review_rejects_a_different_drive_url_and_unauthorized_users(): void
+    {
+        $actor = User::factory()->create(['role' => User::ROLE_AGENT]);
+        $draft = $this->draft($actor);
+        $google = new FakeGoogleContractDocumentClient();
+        $this->app->instance(GoogleContractDocumentClient::class, $google);
+        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new FakeReviewedDriveMetadata());
+        config(['services.google_contracts.templates.lease_without_guarantor' => 'template', 'services.google_contracts.destination_folder_id' => 'sandbox-folder']);
+        $this->actingAs($actor)->post(route('contratos.borradores.document-preview.generate', $draft), ['expected_draft_version_id' => $draft->current_version_id, 'idempotency_key' => '51f6cc8c-5ac4-4c1f-8e50-bbf312198b5d'])->assertRedirect();
+        $doc = ContractDocumentVersion::sole();
+        $reviewRoute = route('contratos.borradores.document-preview.review', [$draft, $doc]);
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_VIEWER]))->post($reviewRoute, ['expected_version_id' => $draft->current_version_id])->assertForbidden();
+        $doc->forceFill(['url' => 'https://docs.google.com/document/d/other-file/edit'])->save();
+        $this->actingAs($actor)->post($reviewRoute, ['expected_version_id' => $draft->current_version_id])->assertSessionHas('error');
+        $this->assertNull($doc->fresh()->reviewed_at);
+        $this->assertDatabaseCount('contratos', 0);
+    }
+
+    public function test_reviewed_document_cannot_publish_with_another_clients_property(): void
+    {
+        $actor = User::factory()->create(['role' => User::ROLE_AGENT]);
+        $draft = $this->draft($actor);
+        $client = Cliente::create(['nombre' => 'Cliente', 'rfc' => 'XAXX010101000', 'domicilio' => 'Calle']);
+        $other = Cliente::create(['nombre' => 'Otro', 'rfc' => 'XEXX010101000', 'domicilio' => 'Calle']);
+        $property = Propiedad::create(['fk_cliente' => $other->pk_cliente, 'alias' => 'Ajena']);
+        $draft->forceFill(['cliente_id' => $client->pk_cliente, 'propiedad_id' => $property->pk_propiedad])->save();
+        $google = new FakeGoogleContractDocumentClient();
+        $this->app->instance(GoogleContractDocumentClient::class, $google);
+        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new FakeReviewedDriveMetadata());
+        config(['services.google_contracts.templates.lease_without_guarantor' => 'template', 'services.google_contracts.destination_folder_id' => 'sandbox-folder']);
+        $this->actingAs($actor)->post(route('contratos.borradores.document-preview.generate', $draft), ['expected_draft_version_id' => $draft->current_version_id, 'idempotency_key' => '61f6cc8c-5ac4-4c1f-8e50-bbf312198b5d'])->assertRedirect();
+        $doc = ContractDocumentVersion::sole();
+        $this->actingAs($actor)->post(route('contratos.borradores.document-preview.review', [$draft, $doc]), ['expected_version_id' => $draft->current_version_id])->assertRedirect();
+        $this->actingAs($actor)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])->assertSessionHas('generation_error');
+        $this->assertDatabaseCount('contratos', 0);
+        $this->assertCount(1, $google->copiedTemplateIds);
+    }
+
     public function test_viewer_and_guest_cannot_preview_or_prepare_document_request(): void
     {
         $actor = User::factory()->create(['role' => User::ROLE_AGENT]);
@@ -296,8 +438,8 @@ class ContractDocumentPreviewTest extends TestCase
             ->assertDontSee('no hay generación ni publicación disponible');
         $this->actingAs($actor)->get(route('contratos.borradores.document-preview', $revision))
             ->assertOk()
-            ->assertSee('La revisión está lista para publicarse.')
-            ->assertSee('Generar y publicar cambios')
+            ->assertSee('El contrato está listo para generarse.')
+            ->assertSee('Generar documento')
             ->assertSee('data-document-generation-overlay', false)
             ->assertSee('data-document-generation-form', false)
             ->assertSee('button.disabled = true', false);
@@ -309,11 +451,14 @@ class ContractDocumentPreviewTest extends TestCase
             'services.google_contracts.destination_folder_id' => 'sandbox-folder',
         ]);
         $intent = ['expected_draft_version_id' => $revision->current_version_id, 'idempotency_key' => 'a99c4af2-8c12-4b71-90bf-861d4de35b4c'];
+        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new FakeReviewedDriveMetadata());
         $this->actingAs($actor)->post(route('contratos.borradores.document-preview.generate', $revision), $intent)
-            ->assertRedirect(route('contratos.show', $contract));
-        // A repeated HTTP submit is idempotent after publication.
-        $this->actingAs($actor)->post(route('contratos.borradores.document-preview.generate', $revision), $intent)
-            ->assertRedirect(route('contratos.show', $contract));
+            ->assertRedirect(route('contratos.borradores.document-preview', $revision));
+        $this->assertSame($propertyA->pk_propiedad, $contract->fresh()->fk_propiedad);
+        $doc = ContractDocumentVersion::sole();
+        $this->actingAs($actor)->post(route('contratos.borradores.document-preview.review', [$revision, $doc]), ['expected_version_id' => $revision->current_version_id])->assertRedirect();
+        $this->actingAs($actor)->post(route('contratos.privados.revision.publish', $revision), ['expected_version_id' => $revision->current_version_id])->assertRedirect(route('contratos.show', $contract));
+        $this->actingAs($actor)->post(route('contratos.privados.revision.publish', $revision), ['expected_version_id' => $revision->current_version_id])->assertRedirect(route('contratos.show', $contract));
 
         $this->assertSame($propertyB->pk_propiedad, $contract->fresh()->fk_propiedad);
         $this->assertTrue($propertyB->contratos()->whereKey($contract->id)->exists());
@@ -388,7 +533,8 @@ class FakeGoogleContractDocumentClient implements GoogleContractDocumentClient
     public function copyTemplate(string $templateId, string $name, string $folderId): array
     {
         $this->copiedTemplateIds[] = $templateId;
-        return ['id' => 'copy-1', 'url' => 'https://docs.google.com/document/d/copy-1/edit'];
+        $id = 'copy-'.count($this->copiedTemplateIds);
+        return ['id' => $id, 'url' => 'https://docs.google.com/document/d/'.$id.'/edit'];
     }
 
     public function applyOperations(string $documentId, array $operations): void
@@ -401,4 +547,10 @@ class FakeGoogleContractDocumentClient implements GoogleContractDocumentClient
         $this->lastRemainingMarkers = $markers;
         return array_shift($this->remainingResponses) ?? [];
     }
+}
+
+class FakeReviewedDriveMetadata extends \App\Services\ContractDriveMetadataService
+{
+    public string $version = '1';
+    public function read(string $fileId): array { return ['version' => $this->version, 'modifiedTime' => '2026-01-01T00:00:00Z', 'mimeType' => 'application/vnd.google-apps.document']; }
 }

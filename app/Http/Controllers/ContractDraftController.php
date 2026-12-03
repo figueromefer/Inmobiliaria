@@ -31,7 +31,7 @@ class ContractDraftController extends Controller
         }
 
         $drafts = ContractDraft::query()
-            ->with(['currentVersion', 'createdBy', 'publicRequest'])
+            ->with(['currentVersion.documentVersions', 'createdBy', 'publicRequest'])
             ->when($q !== '', function ($query) use ($q) {
                 $query->where(function ($drafts) use ($q) {
                     $drafts->where('id', 'like', "%{$q}%")

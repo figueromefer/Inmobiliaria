@@ -52,7 +52,7 @@ class ContractRevisionController extends Controller
         } catch (ContractFinalizationException $exception) {
             Log::warning('No se pudo publicar una revisión de contrato.', ['contract_draft_id' => $draft->id, 'exception' => $exception::class]);
             return redirect()->route('contratos.privados.wizard.show', [$draft, 'resumen'])
-                ->with('generation_error', 'No fue posible generar la nueva versión. Puedes volver a intentarlo sin perder la información capturada.');
+                ->with('generation_error', $exception->getMessage());
         }
 
         return redirect()->route('contratos.show', $contrato)->with('success', 'Nueva versión del contrato generada correctamente.');

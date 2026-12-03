@@ -20,6 +20,7 @@ use Tests\TestCase;
 class PrivateContractWizardTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Support\PreparesReviewedContractDocument;
 
     public function test_prepared_snapshot_is_rendered_by_the_shared_internal_capture_form(): void
     {
@@ -108,8 +109,9 @@ class PrivateContractWizardTest extends TestCase
         [$draft, $agent, $google] = $this->completeDraft();
 
         $this->actingAs($agent)->get(route('contratos.privados.wizard.show', [$draft, 'resumen']))
-            ->assertOk()->assertSee('Finalizar y publicar contrato')->assertSee('data-contract-finalization', false)
-            ->assertSee('data-generation-overlay', false)->assertDontSee('Preparar contrato');
+            ->assertOk()->assertSee('Preparar y revisar documento');
+
+        $this->prepareReviewedDocument($draft, $agent);
 
         $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), [
             'expected_version_id' => $draft->current_version_id,
@@ -120,7 +122,7 @@ class PrivateContractWizardTest extends TestCase
         $this->assertDatabaseCount('contratos', 1);
         $this->assertDatabaseCount('contract_document_versions', 1);
         $contrato = $draft->contrato;
-        $this->assertSame('https://docs.google.test/file', $contrato->urldoc);
+        $this->assertSame('https://docs.google.com/document/d/file/edit', $contrato->urldoc);
         $this->assertSame($draft->current_version_id, $contrato->contract_draft_version_id);
         $this->assertNotNull($contrato->contract_document_version_id);
         $this->assertSame(1, $google->folderCalls);
@@ -155,14 +157,19 @@ class PrivateContractWizardTest extends TestCase
     {
         [$draft, $agent, $google] = $this->completeDraft();
         $google->fail = true;
-        $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])
-            ->assertRedirect(route('contratos.privados.completion.show', $draft))
-            ->assertSessionHas('generation_error', 'No fue posible generar el documento del contrato. Puedes volver a intentarlo sin perder la información capturada.');
+        $intent = ['expected_draft_version_id' => $draft->current_version_id, 'idempotency_key' => (string) \Illuminate\Support\Str::uuid()];
+        $this->actingAs($agent)->post(route('contratos.borradores.document-preview.generate', $draft), $intent)
+            ->assertRedirect()->assertSessionHas('error');
         $this->assertDatabaseCount('contratos', 0);
-        $this->assertDatabaseHas('contract_document_versions', ['status' => ContractDocumentVersion::STATUS_FAILED]);
-
+        $doc = ContractDocumentVersion::query()->sole();
+        $this->assertSame(ContractDocumentVersion::STATUS_FAILED, $doc->status);
         $google->fail = false;
-        $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft->fresh()), ['expected_version_id' => $draft->fresh()->current_version_id])
+        $this->actingAs($agent)->post(route('contratos.borradores.document-preview.retry', [$draft, $doc]))->assertRedirect();
+        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new class extends \App\Services\ContractDriveMetadataService {
+            public function read(string $fileId): array { return ['version' => '1', 'modifiedTime' => '2026-01-01T00:00:00Z']; }
+        });
+        $this->actingAs($agent)->post(route('contratos.borradores.document-preview.review', [$draft, $doc]), ['expected_version_id' => $draft->current_version_id])->assertRedirect();
+        $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])
             ->assertRedirect(route('contratos.privados.completion.success', $draft));
         $this->assertDatabaseCount('contratos', 1);
         $this->assertSame(1, $google->folderCalls);
@@ -186,6 +193,7 @@ class PrivateContractWizardTest extends TestCase
     public function test_private_contract_revision_keeps_the_same_contract_and_preserves_prior_snapshot_document_and_folder(): void
     {
         [$draft, $agent, $google] = $this->completeDraft();
+        $this->prepareReviewedDocument($draft, $agent);
         $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id]);
         $contract = $draft->fresh()->contrato;
         $initialCommissionCount = \App\Models\Movimiento::query()->where('contrato_id', $contract->id)->where('automation_type', 'initial_commission')->count();
@@ -214,6 +222,7 @@ class PrivateContractWizardTest extends TestCase
         $revision->refresh()->load('currentVersion');
         $this->assertSame($oldDocument, $contract->fresh()->contract_document_version_id);
 
+        $this->prepareReviewedDocument($revision, $agent);
         $this->actingAs($agent)->post(route('contratos.privados.revision.publish', $revision), ['expected_version_id' => $revision->current_version_id])
             ->assertRedirect(route('contratos.show', $contract));
         $contract->refresh();
@@ -237,6 +246,7 @@ class PrivateContractWizardTest extends TestCase
     public function test_published_revision_reconciles_the_new_property_into_the_definitive_contract(): void
     {
         [$draft, $agent] = $this->completeDraft();
+        $this->prepareReviewedDocument($draft, $agent);
         $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id]);
         $contract = $draft->fresh()->contrato;
         $previousPropertyId = $contract->fk_propiedad;
@@ -265,6 +275,7 @@ class PrivateContractWizardTest extends TestCase
         $this->actingAs($agent)->get(route('contratos.privados.wizard.show', [$revision, 'vigencia']))
             ->assertOk()->assertSee('value="1000.00"', false)->assertSee('value="fixed" selected', false);
 
+        $this->prepareReviewedDocument($revision, $agent);
         $this->actingAs($agent)->post(route('contratos.privados.revision.publish', $revision), ['expected_version_id' => $revision->current_version_id])
             ->assertRedirect(route('contratos.show', $contract));
         $contract->refresh();
@@ -329,6 +340,7 @@ class PrivateContractWizardTest extends TestCase
         $complete['term']['duration_label'] = '12 meses';
         $this->save($agent, $first, 'vigencia', $complete);
         $first->refresh()->load('currentVersion');
+        $this->prepareReviewedDocument($first, $agent);
         $this->actingAs($agent)->post(route('contratos.privados.revision.publish', $first), ['expected_version_id' => $first->current_version_id])
             ->assertRedirect(route('contratos.show', $legacy));
         $legacy->refresh();
@@ -508,7 +520,7 @@ class PrivateContractWizardTest extends TestCase
             'expected_draft_version_id' => $draft->current_version_id,
             'idempotency_key' => (string) \Illuminate\Support\Str::uuid(),
         ])->assertRedirect();
-        $this->actingAs($agent)->get(route('contratos.borradores.document-preview', $draft))->assertSee('Documento generado correctamente.')->assertSee('Finalizar y publicar contrato');
+        $this->actingAs($agent)->get(route('contratos.borradores.document-preview', $draft))->assertSee('Documento generado correctamente.')->assertSee('Editar borrador en Drive');
         $this->actingAs($agent)->get(route('contratos.borradores.show', $draft))->assertSee('Contrato pendiente de finalizar')->assertSee('Continuar y finalizar');
         $this->actingAs($agent)->get(route('contratos.privados.completion.show', $draft))->assertSee('Selecciona una propiedad del cliente')->assertSee('Casa publicación')->assertDontSee('Ajena')->assertSee('.contract-completion-cta {', false)->assertSee('class="contract-completion-cta"', false);
         $link = ['entity' => 'propiedad', 'entity_id' => $otherProperty->pk_propiedad, 'expected_version_id' => $draft->current_version_id];
@@ -516,6 +528,9 @@ class PrivateContractWizardTest extends TestCase
         $this->assertNull($draft->fresh()->propiedad_id);
         $link['entity_id'] = $property->pk_propiedad;
         $this->actingAs($agent)->post(route('contratos.privados.completion.link', $draft), $link)->assertSessionHasNoErrors();
+        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new class extends \App\Services\ContractDriveMetadataService { public function read(string $fileId): array { return ['version' => '1', 'modifiedTime' => '2026-01-01T00:00:00Z']; } });
+        $doc = ContractDocumentVersion::query()->latest('id')->firstOrFail();
+        $this->actingAs($agent)->post(route('contratos.borradores.document-preview.review', [$draft, $doc]), ['expected_version_id' => $draft->current_version_id])->assertRedirect();
         $this->actingAs($agent)->get(route('contratos.privados.completion.show', $draft))->assertSee('Finalizar y publicar contrato');
         $this->actingAs($agent)->get(route('clientes.show', $client))->assertSee('Contrato pendiente: 1')->assertSee('Continuar contrato');
         $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])->assertRedirect(route('contratos.privados.completion.success', $draft));
@@ -605,7 +620,7 @@ class PrivateFlowGoogleClient implements GoogleContractDocumentClient
     public int $copyCalls = 0;
     public bool $fail = false;
     public function createFolder(string $parentFolderId, string $name): array { $this->folderCalls++; return ['id' => 'folder']; }
-    public function copyTemplate(string $templateId, string $name, string $folderId): array { $this->copyCalls++; return ['id' => 'file', 'url' => 'https://docs.google.test/file']; }
+    public function copyTemplate(string $templateId, string $name, string $folderId): array { $this->copyCalls++; return ['id' => 'file', 'url' => 'https://docs.google.com/document/d/file/edit']; }
     public function applyOperations(string $documentId, array $operations): void { if ($this->fail) throw new \RuntimeException('Google simulado falló'); }
     public function remainingMarkers(string $documentId, array $markers): array { return []; }
 }

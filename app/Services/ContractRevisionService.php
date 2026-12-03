@@ -9,90 +9,44 @@ use App\Models\ContractDraft;
 use App\Models\ContractDraftVersion;
 use App\Models\Contrato;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 
-/** Publishes a correction into the same logical Contract without erasing its prior versions. */
 class ContractRevisionService
 {
     public function __construct(
         private readonly ContractDocumentPayloadBuilder $documents,
-        private readonly ContractDocumentVersioningService $documentVersions,
-        private readonly GoogleContractDocumentRenderer $renderer,
         private readonly ContractPublicationMapper $mapper,
+        private readonly ContractManualReviewService $reviews,
     ) {}
 
     public function publish(ContractDraft $draft, int $expectedVersionId, ?int $actorId = null): Contrato
     {
-        $state = DB::transaction(function () use ($draft, $expectedVersionId): array {
+        $fresh = ContractDraft::findOrFail($draft->id);
+        if ($fresh->purpose !== 'revision' || ! $fresh->editing_contract_id) throw new ContractFinalizationException('El borrador no corresponde a una revisión contractual.');
+        if ($fresh->status === ContractDraft::STATUS_PUBLISHED) return Contrato::findOrFail($fresh->editing_contract_id);
+        if ((int) $fresh->current_version_id !== $expectedVersionId) throw new ContractDraftVersionConflictException('El documento revisado pertenece a una versión anterior del contrato.');
+        $document = ContractDocumentVersion::where('contract_draft_version_id', $expectedVersionId)->latest('document_version')->first();
+        if (! $document || $document->status !== ContractDocumentVersion::STATUS_GENERATED) throw new ContractFinalizationException('Genera y revisa el documento antes de publicar.');
+        $this->reviews->assertDriveUnchanged($document);
+        $checkedVersion = $document->reviewed_drive_version;
+        return DB::transaction(function () use ($draft, $expectedVersionId, $actorId, $document, $checkedVersion) {
             $locked = ContractDraft::query()->lockForUpdate()->findOrFail($draft->id);
             $contract = Contrato::query()->lockForUpdate()->findOrFail($locked->editing_contract_id);
-
-            if ($locked->purpose !== 'revision') {
-                throw new ContractFinalizationException('El borrador no corresponde a una revisión contractual.');
-            }
-            if ($locked->status === ContractDraft::STATUS_PUBLISHED) {
-                return ['contrato' => $contract];
-            }
-            if ((int) $locked->current_version_id !== $expectedVersionId) {
-                throw new ContractDraftVersionConflictException('El borrador cambió antes de generar la nueva versión.');
-            }
-            if ($locked->finalization_draft_version_id !== null && (int) $locked->finalization_draft_version_id !== $expectedVersionId) {
-                throw new ContractFinalizationException('La revisión ya está vinculada a otro snapshot.');
-            }
+            if ($locked->status === ContractDraft::STATUS_PUBLISHED) return $contract;
+            if (in_array($locked->status, [ContractDraft::STATUS_CANCELLED, ContractDraft::STATUS_SUPERSEDED], true)) throw new ContractFinalizationException('La revisión ya no está disponible.');
+            if ($locked->purpose !== 'revision' || (int) $locked->current_version_id !== $expectedVersionId) throw new ContractDraftVersionConflictException('El documento revisado pertenece a una versión anterior del contrato.');
             $version = ContractDraftVersion::query()->lockForUpdate()->findOrFail($expectedVersionId);
-            if ((int) $version->contract_draft_id !== (int) $locked->id) {
-                throw new ContractFinalizationException('El snapshot indicado no pertenece a esta revisión.');
-            }
+            $doc = ContractDocumentVersion::query()->lockForUpdate()->findOrFail($document->id);
+            $latest = ContractDocumentVersion::where('contract_draft_version_id', $version->id)->latest('document_version')->value('id');
+            if ((int) $version->contract_draft_id !== (int) $locked->id || (int) $doc->contract_draft_version_id !== (int) $version->id
+                || (int) $latest !== (int) $doc->id || $doc->status !== ContractDocumentVersion::STATUS_GENERATED
+                || ! $doc->reviewed_at || ! $doc->reviewed_by || $doc->reviewed_drive_version !== $checkedVersion
+                || $doc->snapshot_hash !== $version->payload_hash || ! ContractManualReviewService::hasValidIdentity($doc) || $doc->url !== $document->url || $doc->drive_file_id !== $document->drive_file_id) throw new ContractFinalizationException('El documento revisado cambió. Revísalo y confírmalo nuevamente.');
             $plan = $this->documents->build($version);
-            if ($plan['status'] !== 'ready') {
-                throw new ContractFinalizationException('La revisión no está lista para generar documento.');
-            }
-            $locked->forceFill([
-                'finalization_key' => $locked->finalization_key ?: (string) Str::uuid(),
-                'finalization_draft_version_id' => $version->id,
-            ])->save();
-
-            return ['draft' => $locked, 'version' => $version, 'plan' => $plan, 'contract' => $contract];
-        });
-
-        if (isset($state['contrato']) && ! isset($state['draft'])) {
-            return $state['contrato'];
-        }
-
-        $document = $this->documentVersions->createVersionForExpectedCurrentDraft(
-            $state['draft'], $state['version']->id, $state['plan']['template_key'], $state['plan']['template_id'], $state['draft']->finalization_key, $actorId,
-        );
-        // Revisions use a new file in the same contractual folder when one exists.
-        if (! $document->drive_folder_id && $state['contract']->documentVersion?->drive_folder_id) {
-            $document = $this->documentVersions->updateOperationalState($document, [
-                'drive_folder_id' => $state['contract']->documentVersion->drive_folder_id,
-            ]);
-        }
-        $document = $this->renderer->generate($document);
-        if ($document->status !== ContractDocumentVersion::STATUS_GENERATED) {
-            throw new ContractFinalizationException('No fue posible generar la nueva versión documental.');
-        }
-
-        return DB::transaction(function () use ($draft, $expectedVersionId, $actorId, $document): Contrato {
-            $locked = ContractDraft::query()->lockForUpdate()->findOrFail($draft->id);
-            $contract = Contrato::query()->lockForUpdate()->findOrFail($locked->editing_contract_id);
-            if ($locked->status === ContractDraft::STATUS_PUBLISHED) {
-                return $contract;
-            }
-            if ((int) $locked->current_version_id !== $expectedVersionId || (int) $locked->finalization_draft_version_id !== $expectedVersionId) {
-                throw new ContractDraftVersionConflictException('La revisión cambió durante la generación documental.');
-            }
-            $version = ContractDraftVersion::query()->lockForUpdate()->findOrFail($expectedVersionId);
-            $lockedDocument = ContractDocumentVersion::query()->lockForUpdate()->findOrFail($document->id);
-            if ($lockedDocument->status !== ContractDocumentVersion::STATUS_GENERATED || (int) $lockedDocument->contract_draft_version_id !== (int) $version->id || $lockedDocument->idempotency_key !== $locked->finalization_key) {
-                throw new ContractFinalizationException('El documento no corresponde a esta revisión.');
-            }
-
-            $contract->fill($this->mapper->attributes($locked, $version, $lockedDocument));
+            if ($plan['status'] !== 'ready' || $doc->template_key !== $plan['template_key']) throw new ContractFinalizationException('Los datos del contrato requieren revisión.');
+            $contract->fill($this->mapper->attributes($locked, $version, $doc));
             $contract->save();
-            $locked->forceFill(['status' => ContractDraft::STATUS_PUBLISHED, 'published_by' => $actorId])->save();
-
+            $locked->forceFill(['status' => ContractDraft::STATUS_PUBLISHED, 'published_by' => $actorId, 'finalization_key' => $doc->idempotency_key, 'finalization_draft_version_id' => $version->id])->save();
+            $this->reviews->log($locked, $doc, $actorId, 'contract_finalized_with_reviewed_document', 'reviewed', 'published', app()->runningInConsole() ? null : request());
             return $contract;
         });
     }

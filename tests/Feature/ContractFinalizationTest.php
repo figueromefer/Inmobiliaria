@@ -27,6 +27,7 @@ use Tests\TestCase;
 class ContractFinalizationTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Support\PreparesReviewedContractDocument;
 
     public function test_add_only_publication_columns_are_available_without_requiring_historical_links(): void
     {
@@ -48,7 +49,9 @@ class ContractFinalizationTest extends TestCase
         [$draft, $actor] = $this->draft();
         $google = $this->google();
 
-        $contrato = $this->service($google)->finalize($draft, $draft->current_version_id, $actor->id);
+        $service = $this->service($google);
+        $this->prepareReviewedDocument($draft, $actor);
+        $contrato = $service->finalize($draft, $draft->current_version_id, $actor->id);
 
         $this->assertSame('fisica', $contrato->tipo_solicitante);
         $this->assertSame('fisica', $contrato->tipo_complementaria);
@@ -74,7 +77,9 @@ class ContractFinalizationTest extends TestCase
     public function test_it_publishes_a_moral_person_snapshot(): void
     {
         [$draft, $actor] = $this->draft(true);
-        $contrato = $this->service($this->google())->finalize($draft, $draft->current_version_id, $actor->id);
+        $service = $this->service($this->google());
+        $this->prepareReviewedDocument($draft, $actor);
+        $contrato = $service->finalize($draft, $draft->current_version_id, $actor->id);
 
         $this->assertSame('moral', $contrato->tipo_solicitante);
         $this->assertSame('moral', $contrato->tipo_complementaria);
@@ -86,7 +91,9 @@ class ContractFinalizationTest extends TestCase
         [$draft, $actor, $cliente] = $this->draft();
         $cliente->update(['nombre' => 'Nombre maestro cambiado', 'domicilio' => 'Domicilio maestro cambiado']);
 
-        $contrato = $this->service($this->google())->finalize($draft, $draft->current_version_id, $actor->id);
+        $service = $this->service($this->google());
+        $this->prepareReviewedDocument($draft, $actor);
+        $contrato = $service->finalize($draft, $draft->current_version_id, $actor->id);
 
         $this->assertSame('Domicilio congelado', $contrato->domicilio_inmueble);
         $this->assertSame($cliente->pk_cliente, $contrato->fk_cliente);
@@ -97,6 +104,7 @@ class ContractFinalizationTest extends TestCase
         [$draft, $actor] = $this->draft();
         $google = $this->google();
         $service = $this->service($google);
+        $this->prepareReviewedDocument($draft, $actor);
 
         $first = $service->finalize($draft, $draft->current_version_id, $actor->id);
         $second = $service->finalize($draft, $draft->current_version_id, $actor->id);
@@ -115,19 +123,16 @@ class ContractFinalizationTest extends TestCase
         $google = $this->google();
         $google->failOperations = true;
         $service = $this->service($google);
-
-        try {
-            $service->finalize($draft, $draft->current_version_id, $actor->id);
-            $this->fail('Se esperaba fallo controlado de generación.');
-        } catch (ContractFinalizationException) {
-            $this->assertDatabaseCount('contratos', 0);
-        }
-
-        $this->assertDatabaseHas('contract_document_versions', ['status' => ContractDocumentVersion::STATUS_FAILED]);
+        $plan = app(\App\Services\ContractDocumentPayloadBuilder::class)->build($draft->currentVersion);
+        $doc = app(\App\Services\ContractDocumentVersioningService::class)->createVersionForExpectedCurrentDraft($draft, $draft->current_version_id, $plan['template_key'], $plan['template_id'], (string) \Illuminate\Support\Str::uuid(), $actor->id);
+        $doc = app(GoogleContractDocumentRenderer::class)->generate($doc);
+        $this->assertSame(ContractDocumentVersion::STATUS_FAILED, $doc->status);
+        $this->assertDatabaseCount('contratos', 0);
         $google->failOperations = false;
-        $contrato = $service->finalize($draft, $draft->current_version_id, $actor->id);
-
-        $this->assertNotNull($contrato->id);
+        $doc = app(GoogleContractDocumentRenderer::class)->generate($doc);
+        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new class extends \App\Services\ContractDriveMetadataService { public function read(string $id): array { return ['version' => '1', 'modifiedTime' => '2026-01-01T00:00:00Z', 'mimeType' => 'application/vnd.google-apps.document']; } });
+        app(\App\Services\ContractManualReviewService::class)->confirm($draft, $doc, $draft->current_version_id, $actor, Request::create('/'));
+        $this->assertNotNull($service->finalize($draft, $draft->current_version_id, $actor->id)->id);
         $this->assertDatabaseCount('contract_document_versions', 1);
         $this->assertSame(1, $google->folderCalls);
         $this->assertSame(1, $google->copyCalls);
@@ -139,6 +144,7 @@ class ContractFinalizationTest extends TestCase
         $google = $this->google();
         $mapper = new FailOnceContractPublicationMapper;
         $service = $this->service($google, $mapper);
+        $this->prepareReviewedDocument($draft, $actor);
 
         try {
             $service->finalize($draft, $draft->current_version_id, $actor->id);
@@ -156,7 +162,9 @@ class ContractFinalizationTest extends TestCase
     public function test_published_draft_rejects_new_versions_and_reconciliation_changes(): void
     {
         [$draft, $actor, $cliente] = $this->draft();
-        $this->service($this->google())->finalize($draft, $draft->current_version_id, $actor->id);
+        $service = $this->service($this->google());
+        $this->prepareReviewedDocument($draft, $actor);
+        $service->finalize($draft, $draft->current_version_id, $actor->id);
 
         $this->expectException(ContractDraftPublishedException::class);
         app(ContractDraftVersioningService::class)->appendVersion($draft->fresh(), $draft->currentVersion->canonical_payload);
@@ -167,7 +175,9 @@ class ContractFinalizationTest extends TestCase
     public function test_published_draft_rejects_reconciliation_changes(): void
     {
         [$draft, $actor, $cliente] = $this->draft();
-        $this->service($this->google())->finalize($draft, $draft->current_version_id, $actor->id);
+        $service = $this->service($this->google());
+        $this->prepareReviewedDocument($draft, $actor);
+        $service->finalize($draft, $draft->current_version_id, $actor->id);
 
         $this->expectException(ContractDraftPublishedException::class);
         app(ContractDraftReconciliationService::class)->unlink($draft->fresh(), 'cliente', $actor, Request::create('/'));
@@ -226,13 +236,13 @@ class ContractFinalizationTest extends TestCase
     private function service(PublicationGoogleClient $google, ?ContractPublicationMapper $mapper = null): ContractFinalizationService
     {
         $this->app->instance(GoogleContractDocumentClient::class, $google);
+        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new class extends \App\Services\ContractDriveMetadataService { public function read(string $id): array { return ['version' => '1', 'modifiedTime' => '2026-01-01T00:00:00Z', 'mimeType' => 'application/vnd.google-apps.document']; } });
         config(['services.google_contracts.templates.lease_without_guarantor' => 'template-pf', 'services.google_contracts.templates.lease_with_guarantor' => 'template-pm', 'services.google_contracts.destination_folder_id' => 'parent-folder']);
 
         return new ContractFinalizationService(
             app(\App\Services\ContractDocumentPayloadBuilder::class),
-            app(\App\Services\ContractDocumentVersioningService::class),
-            app(GoogleContractDocumentRenderer::class),
             $mapper ?: app(ContractPublicationMapper::class),
+            app(\App\Services\ContractManualReviewService::class),
         );
     }
 }
@@ -271,7 +281,7 @@ class PublicationGoogleClient implements GoogleContractDocumentClient
     {
         $this->copyCalls++;
 
-        return ['id' => 'file-fixed', 'url' => 'https://docs.google.test/file-fixed'];
+        return ['id' => 'file-fixed', 'url' => 'https://docs.google.com/document/d/file-fixed/edit'];
     }
 
     public function applyOperations(string $documentId, array $operations): void
