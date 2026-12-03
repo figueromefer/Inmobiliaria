@@ -42,6 +42,9 @@ class ContractDocumentVersioningService
     ): ContractDocumentVersion {
         return DB::transaction(function () use ($draft, $expectedDraftVersionId, $templateKey, $templateId, $idempotencyKey, $createdBy): ContractDocumentVersion {
             $lockedDraft = ContractDraft::query()->lockForUpdate()->findOrFail($draft->getKey());
+            if (in_array($lockedDraft->status, [ContractDraft::STATUS_PUBLISHED, ContractDraft::STATUS_CANCELLED, ContractDraft::STATUS_SUPERSEDED], true) || $lockedDraft->contrato_id !== null) {
+                throw new ContractDraftVersionConflictException('El contrato ya está publicado.');
+            }
             if ((int) $lockedDraft->current_version_id !== $expectedDraftVersionId) {
                 throw new ContractDraftVersionConflictException('El borrador cambió desde la previsualización documental. Recárgala antes de preparar la solicitud.');
             }

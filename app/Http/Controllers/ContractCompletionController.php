@@ -37,9 +37,11 @@ class ContractCompletionController extends Controller
             return mb_strlen($street) >= 5 && str_contains(preg_replace('/\s+/', ' ', $address), $street);
         });
         $suggested = $suggestions->count() === 1 ? $suggestions->first() : null;
-        $generated = $draft->currentVersion->documentVersions->contains('status', 'generated');
+        $currentDocument = $draft->currentVersion->documentVersions->sortByDesc('document_version')->first();
+        $generated = $currentDocument?->status === 'generated';
+        $reviewed = $generated && (bool) $currentDocument?->reviewed_at;
         $olderGenerated = ! $generated && $draft->versions->contains(fn ($version) => $version->documentVersions->contains('status', 'generated'));
-        return view('contratos.privados.completion', compact('draft', 'plan', 'clients', 'query', 'properties', 'suggested', 'generated', 'olderGenerated'));
+        return view('contratos.privados.completion', compact('draft', 'plan', 'clients', 'query', 'properties', 'suggested', 'generated', 'olderGenerated', 'reviewed'));
     }
 
     public function link(Request $request, ContractDraft $draft, ContractDraftReconciliationService $reconciliation)

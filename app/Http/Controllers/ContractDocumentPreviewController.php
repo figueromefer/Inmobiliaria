@@ -21,8 +21,26 @@ class ContractDocumentPreviewController extends Controller
         $document = $builder->build($draft->currentVersion);
         $idempotencyKey = (string) Str::uuid();
         $documentVersions = $draft->currentVersion->documentVersions()->latest('document_version')->get();
+        $latestDocument = $documentVersions->first();
+        if ($latestDocument?->status !== ContractDocumentVersion::STATUS_GENERATED) $latestDocument = null;
+        $editableUrl = $latestDocument && \App\Services\ContractManualReviewService::hasValidIdentity($latestDocument) ? $latestDocument->url : null;
+        $hasReviewed = $draft->versions()->whereHas('documentVersions', fn ($q) => $q->whereNotNull('reviewed_at'))->exists();
+        $hasOlderReviewed = $draft->versions()->where('id', '!=', $draft->current_version_id)
+            ->whereHas('documentVersions', fn ($q) => $q->whereNotNull('reviewed_at'))->exists();
 
-        return view('contratos.borradores.document_preview', compact('draft', 'document', 'idempotencyKey', 'documentVersions'));
+        return view('contratos.borradores.document_preview', compact('draft', 'document', 'idempotencyKey', 'documentVersions', 'latestDocument', 'hasOlderReviewed', 'hasReviewed', 'editableUrl'));
+    }
+
+    public function confirmReviewed(\Illuminate\Http\Request $request, ContractDraft $draft, ContractDocumentVersion $documentVersion, \App\Services\ContractManualReviewService $reviews): RedirectResponse
+    {
+        abort_unless(in_array($draft->source, ['internal', 'laravel', 'revision'], true), 404);
+        $data = $request->validate(['expected_version_id' => ['required', 'integer', 'min:1']]);
+        try {
+            $reviews->confirm($draft, $documentVersion, (int) $data['expected_version_id'], $request->user(), $request);
+        } catch (\App\Exceptions\ContractFinalizationException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+        return redirect()->route('contratos.borradores.document-preview', $draft)->with('success', 'Documento revisado y listo.');
     }
 
     public function request(
@@ -70,27 +88,15 @@ class ContractDocumentPreviewController extends Controller
             'expected_draft_version_id' => ['required', 'integer', 'min:1'],
             'idempotency_key' => ['required', 'uuid'],
         ]);
+        abort_if($draft->contrato_id !== null || $draft->status === ContractDraft::STATUS_PUBLISHED, 409);
         $previewedVersion = $draft->versions()->findOrFail($data['expected_draft_version_id']);
+        $priorReviewed = ContractDocumentVersion::query()->whereHas('draftVersion', fn ($q) => $q->where('contract_draft_id', $draft->id))->whereNotNull('reviewed_at')->latest('id')->first();
+        if ($priorReviewed && $priorReviewed->idempotency_key !== $data['idempotency_key'] && ! request()->boolean('new_version')) {
+            throw ValidationException::withMessages(['document' => 'Confirma que deseas generar una nueva versión. El documento revisado anterior se conservará.']);
+        }
         $document = $builder->build($previewedVersion);
         if ($document['status'] !== 'ready') {
             throw ValidationException::withMessages(['document' => 'La generación requiere una previsualización documental lista.']);
-        }
-
-        // This is the route used by the draft preview UI. A revision must not
-        // stop at Drive generation: publication is what applies its frozen
-        // snapshot (including propiedad_id) to the existing contract.
-        if ($draft->purpose === 'revision') {
-            try {
-                $contrato = $revisions->publish($draft, (int) $data['expected_draft_version_id'], request()->user()->id);
-            } catch (ContractDraftVersionConflictException $exception) {
-                abort(409, $exception->getMessage());
-            } catch (\App\Exceptions\ContractFinalizationException) {
-                return redirect()->route('contratos.borradores.document-preview', $draft)
-                    ->with('error', 'No fue posible generar el documento y publicar los cambios. Puedes volver a intentarlo sin perder la información capturada.');
-            }
-
-            return redirect()->route('contratos.show', $contrato)
-                ->with('success', 'Documento generado y cambios de la revisión publicados correctamente.');
         }
 
         try {
@@ -102,6 +108,13 @@ class ContractDocumentPreviewController extends Controller
                 $data['idempotency_key'],
                 request()->user()->id,
             );
+            if (request()->boolean('new_version') && $documentVersion->wasRecentlyCreated) {
+                app(\App\Services\ContractManualReviewService::class)->log($draft, $documentVersion, request()->user()->id, 'contract_document_new_version_requested', $priorReviewed ? 'reviewed' : 'generated', 'new_version_requested', request());
+            }
+            if ($draft->purpose === 'revision' && ! $documentVersion->drive_folder_id) {
+                $folderId = $draft->editingContract?->documentVersion?->drive_folder_id;
+                if ($folderId) $documentVersion = $versioning->updateOperationalState($documentVersion, ['drive_folder_id' => $folderId]);
+            }
             $documentVersion = $renderer->generate($documentVersion);
         } catch (ContractDraftVersionConflictException $exception) {
             abort(409, $exception->getMessage());
@@ -115,20 +128,7 @@ class ContractDocumentPreviewController extends Controller
     {
         abort_unless((int) $documentVersion->draftVersion->contract_draft_id === (int) $draft->id, 404);
         abort_unless($documentVersion->status === ContractDocumentVersion::STATUS_FAILED, 422);
-
-        if ($draft->purpose === 'revision') {
-            try {
-                $contrato = $revisions->publish($draft, (int) $draft->current_version_id, request()->user()->id);
-            } catch (ContractDraftVersionConflictException $exception) {
-                abort(409, $exception->getMessage());
-            } catch (\App\Exceptions\ContractFinalizationException) {
-                return redirect()->route('contratos.borradores.document-preview', $draft)
-                    ->with('error', 'No fue posible generar el documento y publicar los cambios. Puedes volver a intentarlo sin perder la información capturada.');
-            }
-
-            return redirect()->route('contratos.show', $contrato)
-                ->with('success', 'Documento generado y cambios de la revisión publicados correctamente.');
-        }
+        abort_if($draft->contrato_id !== null || $draft->status === ContractDraft::STATUS_PUBLISHED || (int) $draft->current_version_id !== (int) $documentVersion->contract_draft_version_id, 409);
 
         $documentVersion = $renderer->generate($documentVersion);
 

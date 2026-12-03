@@ -189,6 +189,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/{draft}/previsualizacion-documental', [ContractDocumentPreviewController::class, 'show'])->name('document-preview');
         Route::post('/{draft}/previsualizacion-documental/solicitud', [ContractDocumentPreviewController::class, 'request'])->name('document-preview.request');
         Route::post('/{draft}/previsualizacion-documental/generar', [ContractDocumentPreviewController::class, 'generate'])->name('document-preview.generate');
+        Route::post('/{draft}/previsualizacion-documental/{documentVersion}/revisado', [ContractDocumentPreviewController::class, 'confirmReviewed'])->middleware('can:create-private-contracts')->name('document-preview.review');
         Route::post('/{draft}/previsualizacion-documental/documentos/{documentVersion}/reintentar', [ContractDocumentPreviewController::class, 'retry'])->name('document-preview.retry');
         Route::post('/{draft}/enlace-continuacion', [ContractDraftController::class, 'regeneratePublicContinuationLink'])
             ->name('public-continuation-link.regenerate');

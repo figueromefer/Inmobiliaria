@@ -25,12 +25,12 @@ class ActualizacionOperativaTest extends TestCase
         $client = Cliente::create(['nombre' => 'Cliente filtro', 'rfc' => 'XAXX010101000', 'domicilio' => 'Calle']);
         $url = '/clientes?search=filtro&page=3';
         $this->actingAs($user)->put(route('clientes.update', $client), ['nombre' => 'Cliente filtro', 'rfc' => 'XAXX010101000', 'domicilio' => 'Calle', 'return_url' => $url])
-            ->assertRedirect($url.'#cliente-'.$client->pk_cliente);
+            ->assertRedirect(route('clientes.index').'?search=filtro&page=3#cliente-'.$client->pk_cliente);
         $this->actingAs($user)->put(route('clientes.update', $client), ['nombre' => 'Cliente filtro', 'return_url' => '//evil.test/clientes'])
             ->assertRedirect(route('clientes.index'));
         $movement = Movimiento::create(['cliente_id' => $client->pk_cliente, 'asignado_a_tipo' => 'cliente', 'concepto' => 'gasto_cliente', 'fecha' => '2026-11-01', 'importe' => 100, 'forma_pago' => 'efectivo']);
         $data = ['cliente_id' => $client->pk_cliente, 'asignado_a_tipo' => 'cliente', 'concepto' => 'gasto_cliente', 'fecha' => '2026-11-01', 'importe' => 100, 'forma_pago' => 'efectivo', 'return_url' => '/movimientos?q=cliente&page=2'];
-        $this->actingAs($user)->put(route('movimientos.update', $movement), $data)->assertRedirect('/movimientos?q=cliente&page=2#movimiento-'.$movement->id);
+        $this->actingAs($user)->put(route('movimientos.update', $movement), $data)->assertRedirect(route('movimientos.index').'?q=cliente&page=2#movimiento-'.$movement->id);
         $data['return_url'] = 'https://evil.test/movimientos';
         $this->actingAs($user)->put(route('movimientos.update', $movement), $data)->assertRedirect(route('movimientos.index'));
     }

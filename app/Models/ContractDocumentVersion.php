@@ -37,6 +37,8 @@ class ContractDocumentVersion extends Model
     {
         return [
             'attempts' => 'integer',
+            'reviewed_at' => 'datetime',
+            'reviewed_drive_modified_at' => 'datetime',
         ];
     }
 

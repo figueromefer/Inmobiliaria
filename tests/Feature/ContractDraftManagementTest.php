@@ -44,6 +44,26 @@ class ContractDraftManagementTest extends TestCase
         }
     }
 
+    public function test_delete_button_has_explicit_visible_styles_and_preserves_its_form_and_permission(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $draft = $this->createDraft($admin, $this->payload());
+        $response = $this->actingAs($admin)->get(route('contratos.borradores.index'));
+        $response->assertOk()
+            ->assertSee('.contract-delete-button {', false)
+            ->assertSee('background:#fff; color:#dc2626', false)
+            ->assertSee('.contract-delete-button:hover', false)
+            ->assertSee('.contract-delete-button:focus-visible', false)
+            ->assertSee('.contract-delete-button:disabled', false)
+            ->assertSee('class="contract-delete-button">Eliminar borrador</button>', false)
+            ->assertSee(route('contratos.borradores.destroy', $draft), false)
+            ->assertSee('name="_method" value="DELETE"', false)
+            ->assertSee('name="_token"', false)
+            ->assertSee('¿Eliminar este borrador?');
+        $this->actingAs(User::factory()->create(['role' => User::ROLE_AGENT]))
+            ->get(route('contratos.borradores.index'))->assertDontSee('class="contract-delete-button">Eliminar borrador', false);
+    }
+
     public function test_authorized_user_can_render_the_create_and_edit_forms(): void
     {
         $actor = User::factory()->create(['role' => User::ROLE_AGENT]);

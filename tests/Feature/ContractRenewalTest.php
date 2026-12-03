@@ -19,6 +19,7 @@ use Tests\TestCase;
 class ContractRenewalTest extends TestCase
 {
     use RefreshDatabase;
+    use \Tests\Support\PreparesReviewedContractDocument;
 
     public function test_renewal_copies_the_frozen_snapshot_and_reuses_one_open_draft(): void
     {
@@ -51,6 +52,7 @@ class ContractRenewalTest extends TestCase
         ])->assertRedirect();
         $draft->refresh()->load('currentVersion');
 
+        $this->prepareReviewedDocument($draft, $agent);
         $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id])
             ->assertRedirect(route('contratos.privados.completion.success', $draft));
         $renewal = $draft->fresh()->contrato;
@@ -130,6 +132,7 @@ class ContractRenewalTest extends TestCase
         $draft = app(ContractDraftVersioningService::class)->createDraft($payload, ['source' => 'internal', 'created_by' => $agent->id, 'cliente_id' => $cliente->pk_cliente, 'propiedad_id' => $propiedad->pk_propiedad, 'inquilino_id' => $inquilino->id]);
         $google = new RenewalGoogleClient; $this->app->instance(GoogleContractDocumentClient::class, $google);
         config(['services.google_contracts.templates.lease_without_guarantor' => 'template', 'services.google_contracts.destination_folder_id' => 'parent']);
+        $this->prepareReviewedDocument($draft, $agent);
         $this->actingAs($agent)->post(route('contratos.privados.finalize', $draft), ['expected_version_id' => $draft->current_version_id]);
 
         return [$draft->fresh()->contrato, $agent, $google];
@@ -140,7 +143,7 @@ class RenewalGoogleClient implements GoogleContractDocumentClient
 {
     public int $folderCalls = 0; public int $copyCalls = 0;
     public function createFolder(string $parentFolderId, string $name): array { return ['id' => 'folder-'.++$this->folderCalls]; }
-    public function copyTemplate(string $templateId, string $name, string $folderId): array { return ['id' => 'file-'.++$this->copyCalls, 'url' => 'https://docs.google.test/file-'.$this->copyCalls]; }
+    public function copyTemplate(string $templateId, string $name, string $folderId): array { return ['id' => 'file-'.++$this->copyCalls, 'url' => 'https://docs.google.com/document/d/file-'.$this->copyCalls.'/edit']; }
     public function applyOperations(string $documentId, array $operations): void {}
     public function remainingMarkers(string $documentId, array $markers): array { return []; }
 }

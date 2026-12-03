@@ -40,7 +40,7 @@
         @if($isInternal)
             @if(session('generation_error'))<p class="alert">{{ session('generation_error') }}</p>@endif
             @if($generation['ready'])
-                <form method="POST" action="{{ $generation['is_revision'] ? route('contratos.privados.revision.publish', $draft) : route('contratos.privados.finalize', $draft) }}" class="actions" data-contract-finalization>@csrf<input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><a class="button-secondary" href="{{ route('contratos.borradores.show', $draft) }}">Guardar y salir</a><button class="button-primary" type="submit">{{ session('generation_error') ? 'Reintentar generación' : ($generation['is_revision'] ? 'Generar nueva versión' : 'Finalizar y publicar contrato') }}</button></form>
+                <div class="actions"><a class="button-primary" href="{{ route('contratos.borradores.document-preview', $draft) }}">Preparar y revisar documento</a></div>
             @elseif($generation['requires_review'])
                 <p class="alert">Este contrato requiere revisión antes de generarse. {{ implode(' ', $generation['reasons']) }}</p>
                 <div class="actions"><a class="button-secondary" href="{{ $stepUrl('uso') }}">Continuar captura</a></div>

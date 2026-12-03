@@ -5,6 +5,10 @@
         .client-link-button:disabled { cursor:not-allowed; opacity:.6; }
         .contract-prepare-button { align-items:center; background-color:#4f46e5; border:1px solid #3730a3; border-radius:.375rem; color:#fff; display:inline-flex; font-weight:700; line-height:1.25; padding:.5rem .75rem; text-decoration:none; }
         .contract-prepare-button:hover { background-color:#3730a3; color:#fff; }
+        .contract-delete-button { display:inline-flex; align-items:center; justify-content:center; margin-top:.5rem; padding:.5rem 1rem; border:1px solid #dc2626; border-radius:.5rem; background:#fff; color:#dc2626; font-weight:600; line-height:1.25; cursor:pointer; }
+        .contract-delete-button:hover { background:#dc2626; color:#fff; }
+        .contract-delete-button:focus-visible { outline:3px solid #f87171; outline-offset:2px; }
+        .contract-delete-button:disabled { opacity:.6; cursor:not-allowed; }
     </style>
     <x-slot name="header">
         <div class="flex items-center justify-between gap-4">
@@ -49,6 +53,10 @@
                     @forelse($drafts as $draft)
                         @php($isEditablePublicRequest = $draft->source === 'public_form' && $draft->publicRequest && $draft->status === \App\Models\ContractDraft::STATUS_DRAFT && !$draft->publicRequest->submitted_at && !$draft->publicRequest->revoked_at)
                         @php($isInternalDraft = in_array($draft->source, ['laravel', 'internal'], true))
+                        <?php
+                            $generatedDocument = $draft->currentVersion?->documentVersions->sortByDesc('document_version')->first();
+                            if (! $generatedDocument || $generatedDocument->status !== \App\Models\ContractDocumentVersion::STATUS_GENERATED || ! \App\Services\ContractManualReviewService::hasValidIdentity($generatedDocument)) $generatedDocument = null;
+                        ?>
                         @php($canDelete = $draft->status === \App\Models\ContractDraft::STATUS_DRAFT && $draft->contrato_id === null && $draft->source !== 'public_form' && $draft->finalization_key === null)
                         <tr>
                             <td class="font-medium">#{{ $draft->id }}</td>
@@ -67,14 +75,15 @@
                             <td>{{ $draft->createdBy?->name ?? '—' }}</td>
                             <td>{{ $draft->updated_at?->format('Y-m-d H:i') ?? '—' }}</td>
                             <td>
-                                <a class="inline-flex bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-3 py-1 rounded" href="{{ route('contratos.borradores.show', $draft) }}">Ver borrador</a>
+                                <a class="inline-flex bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs px-3 py-1 rounded" href="{{ $generatedDocument?->url ?: route('contratos.borradores.document-preview', $draft) }}" @if($generatedDocument) target="_blank" rel="noopener noreferrer" @endif>Ver borrador</a>
+                                <a class="inline-flex text-blue-700 underline text-xs px-3 py-1" href="{{ route('contratos.borradores.show', $draft) }}">Ver detalles</a>
                                 @if($isInternalDraft)<a class="contract-prepare-button mt-2" href="{{ route('contratos.borradores.document-preview', $draft) }}">{{ $draft->purpose === 'revision' ? 'Revisar y publicar cambios' : 'Preparar contrato' }}</a>@endif
                                 @if($isEditablePublicRequest)<form method="POST" action="{{ route('contratos.borradores.public-continuation-link.regenerate', $draft) }}" class="inline" onsubmit="return confirm('El enlace anterior dejará de funcionar. ¿Deseas generar uno nuevo?');">@csrf<button type="submit" class="client-link-button mt-2 inline-flex bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs px-3 py-1 rounded">Generar enlace para cliente</button></form>@endif
                                 @can('delete-anything')
                                     @if($canDelete)
                                         <form method="POST" action="{{ route('contratos.borradores.destroy', $draft) }}" class="inline" onsubmit="return confirm('¿Eliminar este borrador? Esta acción no se puede deshacer.');">
                                             @csrf @method('DELETE')
-                                            <button type="submit" class="mt-2 inline-flex rounded border border-red-700 bg-red-700 px-3 py-1 text-xs font-bold text-white hover:bg-red-800">Eliminar borrador</button>
+                                            <button type="submit" class="contract-delete-button">Eliminar borrador</button>
                                         </form>
                                     @endif
                                 @endcan

@@ -76,6 +76,18 @@ class ContractDocumentPayloadBuilderTest extends TestCase
         $this->assertSame('05 a 10', $document['placeholders']['{{dia_pago}}']);
     }
 
+    public function test_amounts_and_words_use_the_same_dynamic_values_without_inventing_separators(): void
+    {
+        $payload = $this->completePayload();
+        $payload['amounts']['total_rent'] = '246000';
+        $payload['amounts']['monthly_rent'] = '20500';
+        $document = $this->build($payload);
+        $this->assertSame('246000', $document['placeholders']['{{monto}}']);
+        $this->assertSame('Doscientos Cuarenta Y Seis Mil pesos 00/100 MN', $document['placeholders']['{{monto_letra}}']);
+        $this->assertSame('20500', $document['placeholders']['{{monto_mensualidad}}']);
+        $this->assertSame('Veinte Mil Quinientos pesos 00/100 MN', $document['placeholders']['{{monto_mensualidad_letra}}']);
+    }
+
     public function test_legacy_date_format_handles_month_changes_and_leap_dates(): void
     {
         $payload = $this->completePayload();
