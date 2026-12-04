@@ -111,6 +111,41 @@ class ContractDocumentPreviewTest extends TestCase
         $this->assertDatabaseCount('contratos', 1);
     }
 
+    public function test_changed_document_requires_reconfirmation_before_publication(): void
+    {
+        $actor = User::factory()->create(['role' => User::ROLE_AGENT]);
+        $draft = $this->draft($actor);
+        $cliente = Cliente::create(['nombre' => 'Cliente', 'rfc' => 'XAXX010101000', 'domicilio' => 'Calle']);
+        $propiedad = Propiedad::create(['fk_cliente' => $cliente->pk_cliente, 'alias' => 'Casa']);
+        $draft->forceFill(['cliente_id' => $cliente->pk_cliente, 'propiedad_id' => $propiedad->pk_propiedad])->save();
+        $this->app->instance(GoogleContractDocumentClient::class, new FakeGoogleContractDocumentClient());
+        $metadata = new FakeReviewedDriveMetadata();
+        $this->app->instance(\App\Services\ContractDriveMetadataService::class, $metadata);
+        config(['services.google_contracts.templates.lease_without_guarantor' => 'template', 'services.google_contracts.destination_folder_id' => 'sandbox-folder']);
+        $this->actingAs($actor)->post(route('contratos.borradores.document-preview.generate', $draft), ['expected_draft_version_id' => $draft->current_version_id, 'idempotency_key' => '1df6cc8c-5ac4-4c1f-8e50-bbf312198b5d'])->assertRedirect();
+        $doc = ContractDocumentVersion::sole();
+        $review = route('contratos.borradores.document-preview.review', [$draft, $doc]);
+        $this->actingAs($actor)->post($review, ['expected_version_id' => $draft->current_version_id])->assertRedirect();
+        $completion = route('contratos.privados.completion.show', $draft);
+        $finalize = route('contratos.privados.finalize', $draft);
+        $this->actingAs($actor)->get($completion)->assertSee('Finalizar y publicar contrato');
+
+        $metadata->revision = 'changed-revision';
+        $this->actingAs($actor)->post($finalize, ['expected_version_id' => $draft->current_version_id])
+            ->assertRedirect($completion)->assertSessionHas('document_review_required', true)->assertSessionHas('generation_error');
+        $this->assertDatabaseCount('contratos', 0);
+        $this->actingAs($actor)->get($completion)->assertSee('El documento fue modificado después de la última revisión.')
+            ->assertSee('Antes de publicar debes revisar nuevamente el documento en Drive y confirmar que ésta es la versión final.')
+            ->assertSee('Revisar y confirmar documento nuevamente')->assertSee(route('contratos.borradores.document-preview', $draft), false)
+            ->assertDontSee('Finalizar y publicar contrato');
+        $this->actingAs($actor)->post($review, ['expected_version_id' => $draft->current_version_id])->assertRedirect();
+        $this->actingAs($actor)->get($completion)->assertSee('Finalizar y publicar contrato');
+        $this->actingAs($actor)->post($finalize, ['expected_version_id' => $draft->current_version_id])->assertRedirect(route('contratos.privados.completion.success', $draft));
+        $this->assertSame(\App\Models\ContractDraft::STATUS_PUBLISHED, $draft->fresh()->status);
+        $this->assertNotNull($draft->fresh()->contrato_id);
+        $this->actingAs($actor)->get(route('contratos.privados.completion.success', $draft))->assertSee('El contrato quedó publicado y vinculado correctamente.');
+    }
+
     public function test_changing_draft_or_drive_after_review_blocks_publication_and_new_copy_preserves_old_one(): void
     {
         $actor = User::factory()->create(['role' => User::ROLE_AGENT]);

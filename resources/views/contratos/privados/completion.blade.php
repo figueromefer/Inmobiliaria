@@ -11,6 +11,9 @@
             <div class="rounded border border-blue-200 bg-blue-50 p-5">Revisa los datos. Al finalizar se generará el documento y se registrará el contrato.</div>
         @endif
         @if(session('success'))<p class="bg-green-50 p-3">{{ session('success') }}</p>@endif
+        @if(session('document_review_required'))
+            <div class="rounded border border-red-300 bg-red-50 p-4" role="alert"><h3 class="font-bold">{{ session('document_changed_after_review') ? 'El documento fue modificado después de la última revisión.' : 'Debes confirmar la revisión del documento.' }}</h3><p>Antes de publicar debes revisar nuevamente el documento en Drive y confirmar que ésta es la versión final.</p></div>
+        @endif
         @if(session('generation_error'))<p class="bg-red-50 p-3">{{ session('generation_error') }}</p>@endif
         @if($errors->any())<div class="bg-red-50 p-3" role="alert">{{ $errors->first() }}</div>@endif
         <section class="bg-white rounded shadow p-5 space-y-4">
@@ -52,7 +55,9 @@
                     default => 'generales',
                 };
             @endphp<a class="text-blue-700 underline" href="{{ route('contratos.borradores.wizard.show', [$draft, $missingStep]) }}">Revisar datos del contrato</a>@endif
-            @if($plan['status'] === 'ready' && $reviewed && $draft->cliente && $draft->propiedad && (int) $draft->propiedad->fk_cliente === (int) $draft->cliente_id)
+            @if(session('document_review_required'))
+                <a class="inline-block bg-indigo-700 hover:bg-indigo-800 text-white font-bold rounded px-5 py-3" href="{{ route('contratos.borradores.document-preview', $draft) }}">Revisar y confirmar documento nuevamente</a>
+            @elseif($plan['status'] === 'ready' && $reviewed && $draft->cliente && $draft->propiedad && (int) $draft->propiedad->fk_cliente === (int) $draft->cliente_id)
                 <form method="POST" action="{{ route('contratos.privados.finalize', $draft) }}">@csrf<input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><button class="contract-completion-cta" type="submit">Finalizar y publicar contrato</button></form>
             @else<p class="text-amber-800">Completa los datos indicados y confirma la revisión del documento para finalizar.</p><a class="text-blue-700 underline" href="{{ route('contratos.borradores.document-preview', $draft) }}">Revisar documento en Drive</a>@endif
         </section>

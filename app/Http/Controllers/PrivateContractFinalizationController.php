@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\ContractDraftVersionConflictException;
 use App\Exceptions\ContractFinalizationException;
+use App\Exceptions\DocumentReviewRequiredException;
+use App\Exceptions\DocumentChangedAfterReviewException;
 use App\Models\ContractDraft;
 use App\Services\ContractDocumentPayloadBuilder;
 use App\Services\ContractFinalizationService;
@@ -57,7 +59,9 @@ class PrivateContractFinalizationController extends Controller
             ]);
 
             return redirect()->route('contratos.privados.completion.show', $draft)
-                ->with('generation_error', $exception->getMessage());
+                ->with('generation_error', $exception->getMessage())
+                ->with('document_review_required', $exception instanceof DocumentReviewRequiredException)
+                ->with('document_changed_after_review', $exception instanceof DocumentChangedAfterReviewException);
         }
 
         return redirect()->route('contratos.privados.completion.success', $draft);

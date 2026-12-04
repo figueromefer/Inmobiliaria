@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Exceptions\ContractFinalizationException;
+use App\Exceptions\DocumentReviewRequiredException;
+use App\Exceptions\DocumentChangedAfterReviewException;
 use App\Models\ActivityLog;
 use App\Models\ContractDocumentVersion;
 use App\Models\ContractDraft;
@@ -50,9 +52,9 @@ class ContractManualReviewService
 
     public function assertDriveUnchanged(ContractDocumentVersion $doc): void
     {
-        if (! self::hasValidIdentity($doc) || ! $doc->reviewed_at || ! $doc->reviewed_by || ! $doc->reviewed_drive_version || ! $doc->reviewed_docs_revision_id || ! $doc->drive_file_id) throw new ContractFinalizationException('Primero confirma que revisaste el documento en Drive.');
+        if (! self::hasValidIdentity($doc) || ! $doc->reviewed_at || ! $doc->reviewed_by || ! $doc->reviewed_drive_version || ! $doc->reviewed_docs_revision_id || ! $doc->drive_file_id) throw new DocumentReviewRequiredException('Primero confirma que revisaste el documento en Drive.');
         $metadata = $this->drive->read($doc->drive_file_id);
-        if ($metadata['version'] !== $doc->reviewed_drive_version || $metadata['revisionId'] !== $doc->reviewed_docs_revision_id) throw new ContractFinalizationException('El documento cambió en Drive después de la revisión. Revísalo y confírmalo nuevamente.');
+        if ($metadata['version'] !== $doc->reviewed_drive_version || $metadata['revisionId'] !== $doc->reviewed_docs_revision_id) throw new DocumentChangedAfterReviewException('El documento cambió en Drive después de la revisión. Revísalo y confírmalo nuevamente.');
     }
 
     public function log(ContractDraft $draft, ContractDocumentVersion $doc, ?int $actorId, string $action, string $before, string $after, ?Request $request = null): void
