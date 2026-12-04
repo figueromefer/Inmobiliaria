@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\ContractDraftVersionConflictException;
 use App\Exceptions\ContractFinalizationException;
+use App\Exceptions\DocumentChangedAfterReviewException;
 use App\Models\ContractDocumentVersion;
 use App\Models\ContractDraft;
 use App\Models\ContractDraftVersion;
@@ -44,7 +45,7 @@ class ContractFinalizationService
                 || (int) $latestId !== (int) $doc->id || $doc->status !== ContractDocumentVersion::STATUS_GENERATED
                 || ! $doc->reviewed_at || ! $doc->reviewed_by || $doc->reviewed_drive_version !== $checkedDriveVersion || ! $checkedDocsRevision || $doc->reviewed_docs_revision_id !== $checkedDocsRevision
                 || $doc->snapshot_hash !== $version->payload_hash || ! ContractManualReviewService::hasValidIdentity($doc) || $doc->url !== $document->url || $doc->drive_file_id !== $document->drive_file_id) {
-                throw new ContractFinalizationException('El documento revisado cambió. Revísalo y confírmalo nuevamente.');
+                throw new DocumentChangedAfterReviewException('El documento revisado cambió. Revísalo y confírmalo nuevamente.');
             }
             $plan = $this->documents->build($version);
             if ($plan['status'] !== 'ready' || $doc->template_key !== $plan['template_key']) throw new ContractFinalizationException('Los datos del contrato aún requieren revisión.');
