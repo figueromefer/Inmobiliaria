@@ -74,6 +74,17 @@ class ContractFinalizationTest extends TestCase
         ]);
     }
 
+    public function test_finalization_service_rejects_missing_tenant_even_when_document_is_reviewed(): void
+    {
+        [$draft, $actor] = $this->draft();
+        $draft->forceFill(['inquilino_id' => null])->save();
+        $service = $this->service($this->google());
+        $this->prepareReviewedDocument($draft, $actor);
+        $this->expectException(ContractFinalizationException::class);
+        $this->expectExceptionMessage('Selecciona el arrendatario correspondiente.');
+        $service->finalize($draft, $draft->current_version_id, $actor->id);
+    }
+
     public function test_it_publishes_a_moral_person_snapshot(): void
     {
         [$draft, $actor] = $this->draft(true);

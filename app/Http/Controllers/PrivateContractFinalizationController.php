@@ -40,6 +40,10 @@ class PrivateContractFinalizationController extends Controller
             return redirect()->route('contratos.privados.completion.show', $draft)->with('generation_error', 'Selecciona el cliente y una propiedad que le pertenezca.');
         }
 
+        if ($draft->requiresTenantLink() && ! $draft->inquilino_id) {
+            return redirect()->route('contratos.privados.completion.show', $draft)->with('generation_error', 'Selecciona el arrendatario correspondiente.');
+        }
+
         $plan = $documents->build($draft->currentVersion);
         if ($plan['status'] !== 'ready') {
             return redirect()->route('contratos.privados.completion.show', $draft)

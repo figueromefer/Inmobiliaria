@@ -543,6 +543,37 @@ class PrivateContractWizardTest extends TestCase
         $this->actingAs($agent)->get(route('contratos.privados.completion.success', $draft))->assertSee('Contrato finalizado')->assertSee('Casa publicación')->assertSee('.contract-completion-cta {', false)->assertSee('class="contract-completion-cta"', false);
     }
 
+    public function test_completion_requires_explicit_tenant_selection_and_publishes_it_once(): void
+    {
+        [$draft, $agent] = $this->completeDraft();
+        $draft->forceFill(['inquilino_id' => null])->save();
+        $first = Inquilino::create(['nombre' => 'Persona completa', 'correo' => 'first@example.test', 'telefono' => '111']);
+        $second = Inquilino::create(['nombre' => 'Persona completa', 'correo' => 'second@example.test', 'telefono' => '222']);
+        $completion = route('contratos.privados.completion.show', $draft);
+        $finalize = route('contratos.privados.finalize', $draft);
+        $link = route('contratos.privados.completion.link', $draft);
+        $this->actingAs($agent)->get($completion)->assertOk()->assertSee('3. Arrendatario')
+            ->assertSee('Persona completa')->assertSee('first@example.test')->assertSee('second@example.test')
+            ->assertSee('persona@example.test')->assertSee('3311111111')->assertSee('Selecciona el arrendatario correspondiente.');
+        $this->assertNull($draft->fresh()->inquilino_id);
+        $this->actingAs($agent)->get($completion.'?inquilino=second%40example.test')->assertSee('second@example.test')->assertDontSee('first@example.test');
+        $this->actingAs($agent)->post($finalize, ['expected_version_id' => $draft->current_version_id])
+            ->assertRedirect($completion)->assertSessionHas('generation_error', 'Selecciona el arrendatario correspondiente.');
+        $this->assertDatabaseCount('contratos', 0);
+        $this->actingAs($agent)->post($link, ['entity' => 'inquilino', 'entity_id' => 999999, 'expected_version_id' => $draft->current_version_id])->assertSessionHasErrors('entity');
+        $this->actingAs($agent)->post($link, ['entity' => 'inquilino', 'entity_id' => $second->id, 'expected_version_id' => $draft->current_version_id])->assertSessionHasNoErrors();
+        $this->assertSame($second->id, $draft->fresh()->inquilino_id);
+        $this->actingAs($agent)->get($completion)->assertSee('Arrendatario vinculado: Persona completa');
+        $this->prepareReviewedDocument($draft, $agent);
+        $this->actingAs($agent)->post($finalize, ['expected_version_id' => $draft->current_version_id])->assertRedirect(route('contratos.privados.completion.success', $draft));
+        $this->assertSame($second->id, $draft->fresh()->contrato->inquilino_id);
+        $this->actingAs($agent)->get(route('contratos.index'))->assertSee('Persona completa');
+        $this->actingAs($agent)->get(route('contratos.privados.completion.success', $draft))->assertSee('Arrendatario')->assertSee('Persona completa');
+        $this->actingAs($agent)->post($finalize, ['expected_version_id' => $draft->current_version_id])->assertRedirect();
+        $this->assertDatabaseCount('contratos', 1);
+        $this->actingAs($agent)->get(route('contratos.borradores.index'))->assertViewHas('drafts', fn ($drafts) => ! $drafts->pluck('id')->contains($draft->id));
+    }
+
     public function test_completion_suggests_unique_matching_address_without_selecting_it(): void
     {
         [$draft, $agent] = $this->completeDraft();

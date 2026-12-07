@@ -39,6 +39,8 @@ class ContractFinalizationService
             if (in_array($locked->status, [ContractDraft::STATUS_PUBLISHED, ContractDraft::STATUS_CANCELLED, ContractDraft::STATUS_SUPERSEDED], true) || $locked->purpose === 'revision') throw new ContractFinalizationException('El contrato no puede finalizarse desde esta pantalla.');
             if ((int) $locked->current_version_id !== $expectedDraftVersionId) throw new ContractDraftVersionConflictException('El documento revisado pertenece a una versión anterior del contrato.');
             $version = ContractDraftVersion::query()->lockForUpdate()->findOrFail($expectedDraftVersionId);
+            $locked->setRelation('currentVersion', $version);
+            if ($locked->requiresTenantLink() && ! $locked->inquilino_id) throw new ContractFinalizationException('Selecciona el arrendatario correspondiente.');
             $doc = ContractDocumentVersion::query()->lockForUpdate()->findOrFail($document->id);
             $latestId = ContractDocumentVersion::where('contract_draft_version_id', $version->id)->latest('document_version')->value('id');
             if ((int) $version->contract_draft_id !== (int) $locked->id || (int) $doc->contract_draft_version_id !== (int) $version->id

@@ -80,6 +80,26 @@ class ContractDraftManagementTest extends TestCase
             ->assertSee('¿Eliminar este borrador?');
     }
 
+    public function test_operational_list_excludes_closed_and_linked_drafts(): void
+    {
+        $actor = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $open = $this->createDraft($actor, $this->payload());
+        $published = $this->createDraft($actor, $this->payload());
+        $cancelled = $this->createDraft($actor, $this->payload());
+        $superseded = $this->createDraft($actor, $this->payload());
+        $linked = $this->createDraft($actor, $this->payload());
+        $client = \App\Models\Cliente::create(['nombre' => 'Cliente', 'domicilio' => 'Domicilio', 'rfc' => 'XAXX010101000']);
+        $property = \App\Models\Propiedad::create(['fk_cliente' => $client->pk_cliente, 'alias' => 'Casa']);
+        $contract = \App\Models\Contrato::create(['fk_cliente' => $client->pk_cliente, 'fk_propiedad' => $property->pk_propiedad, 'fecha' => now(), 'origen' => 'privado']);
+        $published->update(['status' => ContractDraft::STATUS_PUBLISHED]);
+        $cancelled->update(['status' => ContractDraft::STATUS_CANCELLED]);
+        $superseded->update(['status' => ContractDraft::STATUS_SUPERSEDED]);
+        $linked->update(['contrato_id' => $contract->id]);
+        $this->actingAs($actor)->get(route('contratos.borradores.index'))->assertOk()
+            ->assertViewHas('drafts', fn ($drafts) => $drafts->pluck('id')->all() === [$open->id]);
+        $this->assertDatabaseCount('contract_drafts', 5);
+    }
+
     public function test_authorized_user_can_render_the_create_and_edit_forms(): void
     {
         $actor = User::factory()->create(['role' => User::ROLE_AGENT]);
