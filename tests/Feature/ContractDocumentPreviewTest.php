@@ -84,7 +84,7 @@ class ContractDocumentPreviewTest extends TestCase
         $draft = $this->draft($actor);
         $cliente = Cliente::create(['nombre' => 'Cliente prueba', 'rfc' => 'XAXX010101000', 'domicilio' => 'Calle']);
         $propiedad = Propiedad::create(['fk_cliente' => $cliente->pk_cliente, 'alias' => 'Propiedad prueba']);
-        $draft->forceFill(['cliente_id' => $cliente->pk_cliente, 'propiedad_id' => $propiedad->pk_propiedad])->save();
+        $draft->forceFill(['cliente_id' => $cliente->pk_cliente, 'propiedad_id' => $propiedad->pk_propiedad, 'inquilino_id' => \App\Models\Inquilino::create(['nombre' => 'Arrendatario prueba'])->id])->save();
         $google = new FakeGoogleContractDocumentClient();
         $this->app->instance(GoogleContractDocumentClient::class, $google);
         $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new FakeReviewedDriveMetadata());
@@ -117,7 +117,7 @@ class ContractDocumentPreviewTest extends TestCase
         $draft = $this->draft($actor);
         $cliente = Cliente::create(['nombre' => 'Cliente', 'rfc' => 'XAXX010101000', 'domicilio' => 'Calle']);
         $propiedad = Propiedad::create(['fk_cliente' => $cliente->pk_cliente, 'alias' => 'Casa']);
-        $draft->forceFill(['cliente_id' => $cliente->pk_cliente, 'propiedad_id' => $propiedad->pk_propiedad])->save();
+        $draft->forceFill(['cliente_id' => $cliente->pk_cliente, 'propiedad_id' => $propiedad->pk_propiedad, 'inquilino_id' => \App\Models\Inquilino::create(['nombre' => 'Arrendatario prueba'])->id])->save();
         $this->app->instance(GoogleContractDocumentClient::class, new FakeGoogleContractDocumentClient());
         $metadata = new FakeReviewedDriveMetadata();
         $this->app->instance(\App\Services\ContractDriveMetadataService::class, $metadata);

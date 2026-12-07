@@ -26,6 +26,14 @@ class ContractDraft extends Model
 
     public const STATUS_SUBMITTED = 'submitted';
 
+    public function requiresTenantLink(): bool
+    {
+        $person = data_get($this->currentVersion?->canonical_payload, 'lessee.person', []);
+
+        return collect(['full_name', 'legal_name', 'email', 'phone'])
+            ->contains(fn ($key) => filled(data_get($person, $key)));
+    }
+
     protected $fillable = [
         'source',
         'external_id',

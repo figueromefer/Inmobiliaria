@@ -31,6 +31,8 @@ class ContractDraftController extends Controller
         }
 
         $drafts = ContractDraft::query()
+            ->whereNull('contrato_id')
+            ->whereNotIn('status', [ContractDraft::STATUS_PUBLISHED, ContractDraft::STATUS_CANCELLED, ContractDraft::STATUS_SUPERSEDED])
             ->with(['currentVersion.documentVersions', 'createdBy', 'publicRequest'])
             ->when($q !== '', function ($query) use ($q) {
                 $query->where(function ($drafts) use ($q) {

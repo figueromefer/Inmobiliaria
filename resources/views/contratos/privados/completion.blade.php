@@ -39,7 +39,21 @@
                 @if($properties->isEmpty())<p>Este cliente no tiene propiedades disponibles. Registra la propiedad antes de continuar.</p>@endif
             @endif
         </section>
-        <section class="bg-white rounded shadow p-5 space-y-3"><h3 class="font-bold text-lg">3. Revisar y publicar</h3>
+        <section class="bg-white rounded shadow p-5 space-y-4">
+            <h3 class="font-bold text-lg">3. Arrendatario</h3>
+            <p>En el contrato: {{ $tenantName ?: 'No indicado' }} · {{ data_get($draft->currentVersion->canonical_payload, 'lessee.person.email') ?: 'Sin correo' }} · {{ data_get($draft->currentVersion->canonical_payload, 'lessee.person.phone') ?: 'Sin teléfono' }}</p>
+            @if($draft->inquilino)
+                <p>Arrendatario vinculado: {{ $draft->inquilino->nombre }}</p>
+            @else
+                <p>Selecciona el arrendatario correspondiente.</p>
+                <form method="GET" class="flex gap-2"><label for="inquilino">Buscar arrendatario</label><input id="inquilino" name="inquilino" value="{{ $tenantQuery }}" class="rounded border-gray-300" placeholder="Nombre, correo o teléfono"><button class="contract-completion-cta">Buscar</button></form>
+                @foreach($tenants as $tenant)
+                    <form method="POST" action="{{ route('contratos.privados.completion.link', $draft) }}" class="flex justify-between items-center border-t py-2">@csrf<input type="hidden" name="entity" value="inquilino"><input type="hidden" name="entity_id" value="{{ $tenant->id }}"><input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><span>{{ $tenant->nombre }} · {{ $tenant->correo ?: 'Sin correo' }} · {{ $tenant->telefono ?: 'Sin teléfono' }}</span><button class="contract-completion-cta">Seleccionar arrendatario</button></form>
+                @endforeach
+                @if($tenants->isEmpty())<p>No se encontraron arrendatarios. Busca por nombre, correo o teléfono, o registra uno antes de continuar.</p>@endif
+            @endif
+        </section>
+        <section class="bg-white rounded shadow p-5 space-y-3"><h3 class="font-bold text-lg">4. Revisar y publicar</h3>
             <p>Vigencia: {{ data_get($draft->currentVersion->canonical_payload, 'term.start_date') ?: 'Pendiente' }} a {{ data_get($draft->currentVersion->canonical_payload, 'term.end_date') ?: 'Pendiente' }}</p>
             @if($plan['status'] !== 'ready')<p>Completa o revisa estos datos antes de continuar:</p><ul class="list-disc pl-5">@foreach(array_merge($plan['missing_fields'], $plan['reasons']) as $field)<li>{{ $field }}</li>@endforeach</ul>@php
                 $missing = $plan['missing_fields'][0] ?? '';
@@ -57,7 +71,7 @@
             @endphp<a class="text-blue-700 underline" href="{{ route('contratos.borradores.wizard.show', [$draft, $missingStep]) }}">Revisar datos del contrato</a>@endif
             @if(session('document_review_required'))
                 <a class="contract-completion-cta" href="{{ route('contratos.borradores.document-preview', $draft) }}">Revisar y confirmar documento nuevamente</a>
-            @elseif($plan['status'] === 'ready' && $reviewed && $draft->cliente && $draft->propiedad && (int) $draft->propiedad->fk_cliente === (int) $draft->cliente_id)
+            @elseif($plan['status'] === 'ready' && $reviewed && $draft->cliente && $draft->propiedad && (! $draft->requiresTenantLink() || $draft->inquilino_id) && (int) $draft->propiedad->fk_cliente === (int) $draft->cliente_id)
                 <form method="POST" action="{{ route('contratos.privados.finalize', $draft) }}">@csrf<input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><button class="contract-completion-cta" type="submit">Finalizar y publicar contrato</button></form>
             @else<p class="text-amber-800">Completa los datos indicados y confirma la revisión del documento para finalizar.</p><a class="text-blue-700 underline" href="{{ route('contratos.borradores.document-preview', $draft) }}">Revisar documento en Drive</a>@endif
         </section>
