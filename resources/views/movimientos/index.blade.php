@@ -1,4 +1,10 @@
 <x-app-layout>
+  <style>
+    .movement-delete-button { display:inline-flex; align-items:center; justify-content:center; padding:.25rem .75rem; border:1px solid #dc2626; border-radius:.25rem; background-color:#dc2626; color:#fff; font-size:.75rem; font-weight:700; cursor:pointer; }
+    .movement-delete-button:hover { background-color:#b91c1c; color:#fff; }
+    .movement-delete-button:focus-visible { outline:3px solid #b91c1c; outline-offset:2px; }
+    .movement-delete-button:disabled { opacity:.6; cursor:not-allowed; }
+  </style>
   <x-slot name="header">
     <h2 class="font-semibold text-xl text-gray-800 leading-tight">
       {{ __('Movimientos') }}
@@ -205,7 +211,7 @@
                     <form action="{{ route('movimientos.destroy', $m) }}" method="POST" onsubmit="return confirm('¿Eliminar definitivamente el movimiento {{ $m->folio ?? $m->id }}? Esta acción no se puede deshacer.');">
                       @csrf
                       @method('DELETE')
-                      <button class="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3 py-1 rounded">
+                      <button class="movement-delete-button">
                         Eliminar
                       </button>
                     </form>

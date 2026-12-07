@@ -56,7 +56,7 @@
                 };
             @endphp<a class="text-blue-700 underline" href="{{ route('contratos.borradores.wizard.show', [$draft, $missingStep]) }}">Revisar datos del contrato</a>@endif
             @if(session('document_review_required'))
-                <a class="inline-block bg-indigo-700 hover:bg-indigo-800 text-white font-bold rounded px-5 py-3" href="{{ route('contratos.borradores.document-preview', $draft) }}">Revisar y confirmar documento nuevamente</a>
+                <a class="contract-completion-cta" href="{{ route('contratos.borradores.document-preview', $draft) }}">Revisar y confirmar documento nuevamente</a>
             @elseif($plan['status'] === 'ready' && $reviewed && $draft->cliente && $draft->propiedad && (int) $draft->propiedad->fk_cliente === (int) $draft->cliente_id)
                 <form method="POST" action="{{ route('contratos.privados.finalize', $draft) }}">@csrf<input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><button class="contract-completion-cta" type="submit">Finalizar y publicar contrato</button></form>
             @else<p class="text-amber-800">Completa los datos indicados y confirma la revisión del documento para finalizar.</p><a class="text-blue-700 underline" href="{{ route('contratos.borradores.document-preview', $draft) }}">Revisar documento en Drive</a>@endif

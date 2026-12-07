@@ -64,6 +64,22 @@ class ContractDraftManagementTest extends TestCase
             ->get(route('contratos.borradores.index'))->assertDontSee('class="contract-delete-button">Eliminar borrador', false);
     }
 
+    public function test_draft_detail_delete_button_has_bundle_independent_styles(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $draft = $this->createDraft($admin, $this->payload());
+
+        $this->actingAs($admin)->get(route('contratos.borradores.show', $draft))
+            ->assertOk()->assertSee('class="contract-delete-button">Eliminar borrador</button>', false)
+            ->assertSee('border:1px solid #b91c1c', false)
+            ->assertSee('background-color:#b91c1c; color:#ffffff', false)
+            ->assertSee('.contract-delete-button:hover { background-color:#991b1b; color:#ffffff; }', false)
+            ->assertSee('.contract-delete-button:focus-visible', false)->assertSee('.contract-delete-button:disabled', false)
+            ->assertSee(route('contratos.borradores.destroy', $draft), false)
+            ->assertSee('name="_method" value="DELETE"', false)->assertSee('name="_token"', false)
+            ->assertSee('¿Eliminar este borrador?');
+    }
+
     public function test_authorized_user_can_render_the_create_and_edit_forms(): void
     {
         $actor = User::factory()->create(['role' => User::ROLE_AGENT]);

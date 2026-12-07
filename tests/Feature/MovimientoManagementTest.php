@@ -13,6 +13,20 @@ class MovimientoManagementTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_delete_button_renders_explicit_styles_and_preserves_form(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $movement = $this->movement();
+        $this->actingAs($admin)->get(route('movimientos.index'))->assertOk()
+            ->assertSee('class="movement-delete-button"', false)
+            ->assertSee('border:1px solid #dc2626', false)
+            ->assertSee('background-color:#dc2626; color:#fff', false)
+            ->assertSee('.movement-delete-button:hover { background-color:#b91c1c; color:#fff; }', false)
+            ->assertSee(route('movimientos.destroy', $movement), false)
+            ->assertSee('name="_method" value="DELETE"', false)->assertSee('name="_token"', false)
+            ->assertSee('¿Eliminar definitivamente el movimiento');
+    }
+
     public function test_agent_can_edit_movement_and_change_returns_to_pending_approval(): void
     {
         $agent = User::factory()->create(['role' => User::ROLE_AGENT]);
