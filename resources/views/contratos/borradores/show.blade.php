@@ -7,6 +7,10 @@
         .client-link-button:disabled, .client-link-button-secondary:disabled { cursor:not-allowed; opacity:.6; }
         .contract-prepare-button { align-items:center; background-color:#4f46e5; border:1px solid #3730a3; border-radius:.5rem; color:#fff; display:inline-flex; font-weight:700; line-height:1.25; padding:.625rem 1rem; text-decoration:none; }
         .contract-prepare-button:hover { background-color:#3730a3; color:#fff; }
+        .contract-delete-button { display:inline-flex; align-items:center; justify-content:center; padding:.5rem 1rem; border:1px solid #b91c1c; border-radius:.5rem; background-color:#b91c1c; color:#ffffff; font-weight:700; line-height:1.25; text-decoration:none; cursor:pointer; }
+        .contract-delete-button:hover { background-color:#991b1b; color:#ffffff; }
+        .contract-delete-button:focus-visible { outline:3px solid #991b1b; outline-offset:2px; }
+        .contract-delete-button:disabled { opacity:.6; cursor:not-allowed; }
     </style>
     @php
         $statusLabels = ['draft' => 'En captura', 'submitted' => 'Enviada'];
@@ -24,7 +28,7 @@
                     @if($canDelete)
                         <form method="POST" action="{{ route('contratos.borradores.destroy', $draft) }}" onsubmit="return confirm('¿Eliminar este borrador? Esta acción no se puede deshacer.');">
                             @csrf @method('DELETE')
-                            <button type="submit" class="rounded-lg border border-red-700 bg-red-700 px-4 py-2 font-bold text-white hover:bg-red-800">Eliminar borrador</button>
+                            <button type="submit" class="contract-delete-button">Eliminar borrador</button>
                         </form>
                     @endif
                 @endcan

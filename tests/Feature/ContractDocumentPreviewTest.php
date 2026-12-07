@@ -128,7 +128,10 @@ class ContractDocumentPreviewTest extends TestCase
         $this->actingAs($actor)->post($review, ['expected_version_id' => $draft->current_version_id])->assertRedirect();
         $completion = route('contratos.privados.completion.show', $draft);
         $finalize = route('contratos.privados.finalize', $draft);
-        $this->actingAs($actor)->get($completion)->assertSee('Finalizar y publicar contrato');
+        $this->actingAs($actor)->get($completion)->assertSee('class="contract-completion-cta" type="submit">Finalizar y publicar contrato', false)
+            ->assertSee('border: 1px solid #3730a3', false)->assertSee('background-color: #4f46e5; color: #fff', false)
+            ->assertSee('.contract-completion-cta:hover { background-color: #3730a3; color: #fff; }', false)
+            ->assertSee('.contract-completion-cta:focus-visible', false)->assertSee('.contract-completion-cta:disabled', false);
 
         $metadata->revision = 'changed-revision';
         $this->actingAs($actor)->post($finalize, ['expected_version_id' => $draft->current_version_id])
@@ -136,7 +139,8 @@ class ContractDocumentPreviewTest extends TestCase
         $this->assertDatabaseCount('contratos', 0);
         $this->actingAs($actor)->get($completion)->assertSee('El documento fue modificado después de la última revisión.')
             ->assertSee('Antes de publicar debes revisar nuevamente el documento en Drive y confirmar que ésta es la versión final.')
-            ->assertSee('Revisar y confirmar documento nuevamente')->assertSee(route('contratos.borradores.document-preview', $draft), false)
+            ->assertSee('class="contract-completion-cta" href="'.route('contratos.borradores.document-preview', $draft).'">Revisar y confirmar documento nuevamente', false)
+            ->assertSee('background-color: #4f46e5; color: #fff', false)->assertSee('.contract-completion-cta:hover', false)
             ->assertDontSee('Finalizar y publicar contrato');
         $this->actingAs($actor)->post($review, ['expected_version_id' => $draft->current_version_id])->assertRedirect();
         $this->actingAs($actor)->get($completion)->assertSee('Finalizar y publicar contrato');

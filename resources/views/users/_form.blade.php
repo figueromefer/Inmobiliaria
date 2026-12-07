@@ -1,4 +1,10 @@
 {{-- resources/views/users/_form.blade.php --}}
+<style>
+    .user-save-button { display:inline-flex; align-items:center; justify-content:center; padding:.5rem 1rem; border:1px solid #854d0e; border-radius:.25rem; background-color:#a16207; color:#fff; font-weight:700; cursor:pointer; }
+    .user-save-button:hover { background-color:#854d0e; color:#fff; }
+    .user-save-button:focus-visible { outline:3px solid #a16207; outline-offset:2px; }
+    .user-save-button:disabled { opacity:.6; cursor:not-allowed; }
+</style>
 @csrf
 <div class="grid gap-4">
     <div>
@@ -26,5 +32,5 @@
     </div>
 </div>
 <div class="mt-6">
-    <button class="bg-gold-700 text-white px-4 py-2 rounded">Guardar</button>
+    <button class="user-save-button">Guardar</button>
 </div>
