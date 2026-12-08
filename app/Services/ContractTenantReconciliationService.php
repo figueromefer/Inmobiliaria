@@ -123,6 +123,75 @@ class ContractTenantReconciliationService
         }, 3);
     }
 
+    /** The published snapshot must have a readable name and at least one valid contact. */
+    public function canCreateMissing(array $proposal): bool
+    {
+        if (($proposal['confidence'] ?? null) !== 'none' || ! empty($proposal['candidates']) || empty($proposal['version_id'])) return false;
+        $person = $proposal['person'] ?? [];
+        $name = $person['full_name'] ?? null;
+        if (! is_string($name) || trim($name) === '') $name = $person['legal_name'] ?? null;
+        if (! is_string($name) || trim($name) === '' || mb_strlen($name) > 255) return false;
+        foreach (['nationality' => 100, 'address' => 255, 'phone' => 50, 'email' => 191] as $key => $maxLength) {
+            $value = $person[$key] ?? null;
+            if ($value !== null && (! is_string($value) || mb_strlen($value) > $maxLength)) return false;
+        }
+        $email = trim($person['email'] ?? '');
+        $phone = $person['phone'] ?? '';
+        return ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) !== false) || $this->phone($phone) !== '';
+    }
+
+    /** Create and link only after rechecking the original proposal in one transaction. */
+    public function createMissing(array $original): string
+    {
+        if (! $this->canCreateMissing($original)) return 'changed';
+
+        // MySQL serializable range locks prevent inserts into the scanned tenant range
+        // until this transaction finishes, including when the tenant table is empty.
+        if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+            if (DB::transactionLevel() !== 0) throw new \RuntimeException('La creación requiere una transacción independiente con aislamiento serializable.');
+            DB::statement('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+        }
+
+        return DB::transaction(function () use ($original) {
+            $contract = $this->scope()->whereKey($original['contract_id'])->lockForUpdate()->first();
+            if (! $contract || $contract->inquilino_id !== null) return 'changed';
+            $tenants = Inquilino::query()->where('id', '>=', 0)->orderBy('id')->lockForUpdate()->get();
+            $current = $this->proposal($contract, $tenants, true);
+            foreach (['contract_version_id', 'document_id', 'document_fingerprint', 'draft_id', 'version_id', 'snapshot_hash'] as $key) {
+                if ($current[$key] !== $original[$key]) return 'changed';
+            }
+            if (! $this->canCreateMissing($current)) return 'changed';
+
+            $person = $current['person'];
+            $name = $person['full_name'] ?? null;
+            if (! is_string($name) || trim($name) === '') $name = $person['legal_name'];
+            $now = now();
+            // Use the query builder so the generic model observer does not copy
+            // unnecessary personal data into a second ActivityLog entry.
+            $tenantId = DB::table('inquilinos')->insertGetId([
+                'nombre' => $name,
+                'nacionalidad' => $person['nationality'] ?? null,
+                'domicilio' => $person['address'] ?? null,
+                'telefono' => $person['phone'] ?? null,
+                'correo' => $person['email'] ?? null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+            $updated = DB::table('contratos')->where('id', $contract->id)->whereNull('inquilino_id')->update(['inquilino_id' => $tenantId]);
+            if ($updated !== 1) throw new \RuntimeException('No se pudo vincular el arrendatario; se revirtió la creación.');
+            ActivityLog::create([
+                'user_id' => null,
+                'action' => 'contract_tenant_created_and_reconciled',
+                'model_type' => Contrato::class,
+                'model_id' => $contract->id,
+                'module' => 'contrato',
+                'old_values' => ['inquilino_id' => null],
+                'new_values' => ['inquilino_id' => $tenantId, 'tenant_created' => true, 'source' => 'contract_snapshot', 'execution' => 'administrative_command', 'contract_draft_id' => $current['draft_id'], 'contract_draft_version_id' => $current['version_id'], 'contract_document_version_id' => $current['document_id']],
+            ]);
+            return 'created';
+        });
+    }
+
     private function name(mixed $value): string { return preg_replace('/\s+/u', ' ', trim(Str::lower(Str::ascii((string) $value)))) ?? ''; }
     private function email(mixed $value): string { return mb_strtolower(trim((string) $value)); }
     private function phone(mixed $value): string { if (preg_match('/(?:ext\.?|extension|x|#)/i', (string) $value)) return ''; $digits = preg_replace('/\D+/', '', (string) $value) ?? ''; return strlen($digits) >= 10 ? substr($digits, -10) : ''; }
