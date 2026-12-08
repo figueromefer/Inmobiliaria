@@ -109,6 +109,113 @@ class ContractTenantReconciliationTest extends TestCase
         $this->artisan('contratos:reconciliar-inquilinos', ['--commit' => true, '--dry-run' => true])->assertExitCode(1);
     }
 
+    public function test_missing_creation_requires_explicit_commit_and_only_creates_scoped_contract(): void
+    {
+        $person = ['full_name' => '  María Valdés  ', 'nationality' => 'Mexicana', 'address' => 'Domicilio original', 'phone' => '4431282208', 'email' => 'fervalm@example.test', 'rfc' => 'VAMF94111996A'];
+        $first = $this->contract($person);
+        $second = $this->contract(['full_name' => 'Otra Persona', 'email' => 'otra@example.test']);
+        $before = DB::table('contratos')->where('id', $first->id)->first();
+        $this->artisan('contratos:reconciliar-inquilinos', ['--dry-run' => true])->expectsOutputToContain('CREAR INQUILINO Y VINCULAR')->assertExitCode(0);
+        $this->assertDatabaseCount('inquilinos', 0);
+        $this->artisan('contratos:reconciliar-inquilinos', ['--create-missing' => true])->assertExitCode(1);
+        $this->artisan('contratos:reconciliar-inquilinos', ['--dry-run' => true, '--create-missing' => true])->assertExitCode(1);
+        $this->artisan('contratos:reconciliar-inquilinos', ['--commit' => true])->assertExitCode(0);
+        $this->assertDatabaseCount('inquilinos', 0);
+        $this->artisan('contratos:reconciliar-inquilinos', ['--commit' => true, '--create-missing' => true, '--contract' => $first->id])->assertExitCode(0);
+        $tenant = Inquilino::sole();
+        $this->assertSame('  María Valdés  ', $tenant->nombre);
+        $this->assertSame('Mexicana', $tenant->nacionalidad);
+        $this->assertSame('Domicilio original', $tenant->domicilio);
+        $this->assertSame('4431282208', $tenant->telefono);
+        $this->assertSame('fervalm@example.test', $tenant->correo);
+        $this->assertFalse(\Illuminate\Support\Facades\Schema::hasColumn('inquilinos', 'rfc'));
+        $after = DB::table('contratos')->where('id', $first->id)->first();
+        $before->inquilino_id = $tenant->id;
+        $this->assertEquals($before, $after);
+        $this->assertNull($second->fresh()->inquilino_id);
+        $audit = ActivityLog::where('action', 'contract_tenant_created_and_reconciled')->sole();
+        $this->assertNull($audit->user_id);
+        $this->assertSame(Contrato::class, $audit->model_type);
+        $this->assertSame($first->id, $audit->model_id);
+        $this->assertSame(['inquilino_id' => null], $audit->old_values);
+        $this->assertSame(['inquilino_id' => $tenant->id, 'tenant_created' => true, 'source' => 'contract_snapshot', 'execution' => 'administrative_command', 'contract_draft_id' => $first->draftVersion->contract_draft_id, 'contract_draft_version_id' => $first->contract_draft_version_id, 'contract_document_version_id' => null], $audit->new_values);
+        $this->artisan('contratos:reconciliar-inquilinos', ['--commit' => true, '--create-missing' => true, '--contract' => $first->id])->assertExitCode(0);
+        $this->assertDatabaseCount('inquilinos', 1);
+        $this->assertSame(1, ActivityLog::where('action', 'contract_tenant_created_and_reconciled')->count());
+    }
+
+    public function test_missing_creation_requires_name_valid_contact_and_unambiguous_absence(): void
+    {
+        $nameOnly = $this->contract(['full_name' => 'Solo Nombre']);
+        $invalid = $this->contract(['full_name' => 'Email invalido', 'email' => 'no-es-correo', 'phone' => '123']);
+        $withoutName = $this->contract(['email' => 'valid@example.test']);
+        $ambiguous = $this->contract(['full_name' => 'Ana Gomez', 'email' => 'ana@example.test']);
+        Inquilino::create(['nombre' => 'Ana Gomez']);
+        $justice = $this->contract(['full_name' => 'Otra Persona', 'email' => 'other@example.test']);
+        DB::table('contratos')->where('id', $justice->id)->update(['origen' => 'justicia_alternativa']);
+        $this->artisan('contratos:reconciliar-inquilinos', ['--commit' => true, '--create-missing' => true])->assertExitCode(0);
+        foreach ([$nameOnly, $invalid, $withoutName, $ambiguous, $justice] as $contract) $this->assertNull($contract->fresh()->inquilino_id);
+        $this->assertDatabaseCount('inquilinos', 1);
+        $this->assertSame(0, ActivityLog::where('action', 'contract_tenant_created_and_reconciled')->count());
+    }
+
+    public function test_candidate_or_snapshot_change_after_proposal_prevents_creation(): void
+    {
+        $service = app(ContractTenantReconciliationService::class);
+        $contract = $this->contract(['full_name' => 'Maria Perez', 'email' => 'maria@example.test']);
+        $proposal = $service->proposal($contract);
+        $this->assertTrue($service->canCreateMissing($proposal));
+        Inquilino::create(['nombre' => 'Maria Perez']);
+        $this->assertSame('changed', $service->createMissing($proposal));
+        $this->assertNull($contract->fresh()->inquilino_id);
+        $this->assertDatabaseCount('inquilinos', 1);
+        $other = $this->contract(['full_name' => 'Persona nueva', 'email' => 'nueva@example.test']);
+        $proposal = $service->proposal($other);
+        DB::table('contratos')->where('id', $other->id)->update(['contract_draft_version_id' => null]);
+        $this->assertSame('changed', $service->createMissing($proposal));
+        $this->assertNull($other->fresh()->inquilino_id);
+        $this->assertSame(0, ActivityLog::where('action', 'contract_tenant_created_and_reconciled')->count());
+    }
+
+    public function test_contract_update_failure_rolls_back_tenant_and_audit(): void
+    {
+        $contract = $this->contract(['full_name' => 'Prueba Rollback', 'email' => 'rollback@example.test']);
+        DB::unprepared("CREATE TRIGGER fail_tenant_link BEFORE UPDATE OF inquilino_id ON contratos BEGIN SELECT RAISE(ABORT, 'fallo simulado'); END");
+        $this->artisan('contratos:reconciliar-inquilinos', ['--commit' => true, '--create-missing' => true, '--contract' => $contract->id])->assertExitCode(1);
+        $this->assertDatabaseCount('inquilinos', 0);
+        $this->assertNull($contract->fresh()->inquilino_id);
+        $this->assertSame(0, ActivityLog::where('action', 'contract_tenant_created_and_reconciled')->count());
+    }
+
+    public function test_create_mode_reports_new_existing_candidates_for_review_without_auto_linking(): void
+    {
+        $contract = $this->contract(['full_name' => 'Nombre Cambiante', 'email' => 'cambio@example.test']);
+        $this->artisan('contratos:reconciliar-inquilinos', ['--dry-run' => true])->expectsOutputToContain('CREAR INQUILINO Y VINCULAR')->assertExitCode(0);
+        Inquilino::create(['nombre' => 'Nombre Cambiante', 'correo' => 'cambio@example.test']);
+        $this->artisan('contratos:reconciliar-inquilinos', ['--commit' => true, '--create-missing' => true, '--contract' => $contract->id])->expectsOutputToContain('CAMBIÓ / REVISAR')->assertExitCode(0);
+        $this->assertNull($contract->fresh()->inquilino_id);
+        $this->assertDatabaseCount('inquilinos', 1);
+        $this->assertSame(0, ActivityLog::whereIn('action', ['contract_tenant_reconciled', 'contract_tenant_created_and_reconciled'])->count());
+    }
+
+    public function test_audit_failure_rolls_back_creation_and_contract_link(): void
+    {
+        $contract = $this->contract(['legal_name' => 'Empresa Prueba SA', 'phone' => '+52 3312345678']);
+        DB::unprepared("CREATE TRIGGER fail_tenant_audit BEFORE INSERT ON activity_logs WHEN NEW.action = 'contract_tenant_created_and_reconciled' BEGIN SELECT RAISE(ABORT, 'fallo auditoría'); END");
+        $this->artisan('contratos:reconciliar-inquilinos', ['--commit' => true, '--create-missing' => true, '--contract' => $contract->id])->assertExitCode(1);
+        $this->assertNull($contract->fresh()->inquilino_id);
+        $this->assertDatabaseCount('inquilinos', 0);
+    }
+
+    public function test_legal_name_and_valid_phone_are_sufficient(): void
+    {
+        $contract = $this->contract(['legal_name' => 'Empresa Prueba SA', 'phone' => '+52 3312345678']);
+        $this->artisan('contratos:reconciliar-inquilinos', ['--commit' => true, '--create-missing' => true, '--contract' => $contract->id])->assertExitCode(0);
+        $this->assertSame('Empresa Prueba SA', $contract->fresh()->inquilino->nombre);
+        $this->assertSame('+52 3312345678', $contract->fresh()->inquilino->telefono);
+        $this->assertNull($contract->fresh()->inquilino->correo);
+    }
+
     private function contract(?array $person): Contrato
     {
         $client = Cliente::create(['nombre' => 'Cliente', 'rfc' => 'XAXX010101000', 'domicilio' => 'Calle']);
