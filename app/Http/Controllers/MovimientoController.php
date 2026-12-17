@@ -9,6 +9,8 @@ use App\Models\Cliente;
 use App\Models\Contrato;
 use App\Models\Inquilino;
 use App\Models\Propiedad;
+use App\Models\ReporteEntrega;
+use App\Models\PagoClientePeriodo;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\DB;
@@ -22,6 +24,7 @@ use Illuminate\Validation\ValidationException;
 use App\Services\AutomaticContractChargeService;
 use App\Services\MovementBalanceImpactService;
 use App\Services\MovimientoCierreService;
+use App\Services\PagoClientePeriodoService;
 
 class MovimientoController extends Controller
 {
@@ -107,7 +110,10 @@ class MovimientoController extends Controller
             ->orderBy('nombre')
             ->get(['id', 'nombre', 'correo', 'telefono']);
 
-        return compact('clientes', 'propiedades', 'inquilinos');
+        $reportesPago = ReporteEntrega::whereNull('reabierto_at')->orderByDesc('mes_referencia')->get(['id', 'cliente_id', 'mes_referencia', 'saldo_disponible_cierre']);
+        $periodosPago = PagoClientePeriodo::orderByDesc('mes_referencia')->get(['id', 'cliente_id', 'mes_referencia', 'saldo_referencia', 'reporte_entrega_id']);
+        foreach ($periodosPago as $periodoPago) $periodoPago->resumen_liquidacion = app(PagoClientePeriodoService::class)->resumen($periodoPago);
+        return compact('clientes', 'propiedades', 'inquilinos', 'reportesPago', 'periodosPago');
     }
 
     public function store(Request $request, AutomaticContractChargeService $charges)
@@ -123,7 +129,8 @@ class MovimientoController extends Controller
         [$data, $message] = $this->applyApprovalState($request, $data, 'registrado');
 
         try {
-            [$movimiento, $chargeWarning] = DB::transaction(function () use ($data, $charges) {
+            [$movimiento, $chargeWarning] = DB::transaction(function () use ($data, $charges, $request) {
+                $data = $this->resolvePeriodoPago($data, $request);
                 $movimiento = Movimiento::withoutEvents(fn () => Movimiento::create($data));
                 $movimiento->ensureFolio();
                 $chargeWarning = $charges->reconcileMonthlyCommission($movimiento->fresh());
@@ -138,6 +145,7 @@ class MovimientoController extends Controller
         $this->logMovimientoCreated($request, $movimiento->fresh());
 
         $redirect = redirect()->route('movimientos.index')->with('ok', $message);
+        if ($movimiento->pago_cliente_periodo_id) $redirect->with('payment_summary', app(PagoClientePeriodoService::class)->resumen($movimiento->periodoPago));
         if ($chargeWarning) {
             $redirect->with('warning', $chargeWarning);
         }
@@ -161,9 +169,11 @@ class MovimientoController extends Controller
         [$data, $message] = $this->applyApprovalState($request, $data, 'actualizado');
 
         try {
-            $chargeWarning = DB::transaction(function () use ($movimiento, $data, $charges) {
+            $chargeWarning = DB::transaction(function () use ($movimiento, $data, $charges, $request) {
                 $movimiento = Movimiento::whereKey($movimiento->id)->lockForUpdate()->firstOrFail();
                 app(MovimientoCierreService::class)->assertEditable($movimiento);
+                if (! array_key_exists('periodo_pago_modo', $data) && $movimiento->pago_cliente_periodo_id && (($data['concepto'] ?? null) !== 'pago_cliente' || (int) $data['cliente_id'] !== (int) $movimiento->cliente_id)) throw ValidationException::withMessages(['periodo_pago_modo' => 'Revisa el periodo asignado antes de cambiar cliente o concepto.']);
+                $data = $this->resolvePeriodoPago($data, $request, $movimiento);
                 $movimiento->update($data);
                 return $charges->reconcileMonthlyCommission($movimiento->fresh());
             });
@@ -179,6 +189,8 @@ class MovimientoController extends Controller
         }
 
         $redirect = redirect()->to(\App\Support\LocalListReturn::url($request->input('return_url'), 'movimientos.index', 'movimiento-'.$movimiento->id))->with('ok', $message);
+        $movimiento->refresh();
+        if ($movimiento->pago_cliente_periodo_id) $redirect->with('payment_summary', app(PagoClientePeriodoService::class)->resumen($movimiento->periodoPago));
         if ($chargeWarning) {
             $redirect->with('warning', $chargeWarning);
         }
@@ -219,6 +231,10 @@ class MovimientoController extends Controller
             'propiedad_id' => ['nullable','integer', Rule::exists('propiedades', 'pk_propiedad')->whereNull('deleted_at')],
             'inquilino_id' => ['nullable','integer','exists:inquilinos,id'],
             'concepto' => ['required','in:deposito,renta,gasto,gasto_cliente,iguala,pago_cliente,pago_cliente_da'],
+            'periodo_pago_modo' => ['nullable', Rule::in(['sin_asignar', 'reporte', 'periodo'])],
+            'reporte_entrega_id' => ['nullable', 'integer'],
+            'periodo_pago_mes' => ['nullable', 'date_format:Y-m'],
+            'periodo_pago_saldo' => ['nullable', 'numeric', 'min:0', 'max:999999999999.99', 'decimal:0,2'],
             'fecha' => ['required','date'],
             'importe' => ['required','numeric','min:0'],
             'forma_pago' => ['nullable','in:efectivo,transferencia'],
@@ -251,6 +267,17 @@ class MovimientoController extends Controller
 
         unset($data['comprobante']);
 
+        return $data;
+    }
+
+    private function resolvePeriodoPago(array $data, Request $request, ?Movimiento $movement = null): array
+    {
+        $hasChoice = array_key_exists('periodo_pago_modo', $data);
+        if ($hasChoice || ! $movement) {
+            $data['pago_cliente_periodo_id'] = app(PagoClientePeriodoService::class)->resolve($data, $request->user()->id, $movement?->id);
+        }
+        if (($data['concepto'] ?? null) !== 'pago_cliente') $data['pago_cliente_periodo_id'] = null;
+        unset($data['periodo_pago_modo'], $data['reporte_entrega_id'], $data['periodo_pago_mes'], $data['periodo_pago_saldo']);
         return $data;
     }
 

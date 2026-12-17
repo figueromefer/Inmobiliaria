@@ -33,7 +33,23 @@ class ReporteMensualController extends Controller
         }
 
         $entrega = $this->entregaActiva($clienteId, $mes);
-        if ($entrega) return view('reportes.entregado', compact('clientes', 'clienteId', 'mes', 'entrega'));
+        if ($entrega) {
+            $periodoPago = \App\Models\PagoClientePeriodo::where('reporte_entrega_id', $entrega->id)->first();
+            if (! $periodoPago && $entrega->saldo_disponible_cierre !== null && $entrega->saldo_pagos_snapshot !== null) {
+                $periodoPago = new \App\Models\PagoClientePeriodo(['cliente_id' => $clienteId, 'mes_referencia' => $mes, 'saldo_referencia' => $entrega->saldo_disponible_cierre, 'pagos_base_snapshot' => $entrega->saldo_pagos_snapshot]);
+            }
+            $liquidacion = $periodoPago ? app(\App\Services\PagoClientePeriodoService::class)->resumen($periodoPago) : null;
+            $desgloseActual = null;
+            if ($entrega->atribucion_snapshot !== null && ($liquidacion['estado'] ?? null) !== 'requiere revisión') {
+                $financial = $reportes->generarPorCliente($clienteId, $entrega->fecha_desde, $entrega->fecha_hasta);
+                $current = $financial['periodo'];
+                $base = $entrega->atribucion_snapshot;
+                $previous = $base['saldo_anterior_atribuido'] + $current['pagos_anticipados_incluidos_anterior'] - $base['pagos_anticipados_incluidos_anterior'];
+                $remainingPrevious = $previous - $current['pagos_aplicados_anteriores'];
+                $desgloseActual = ['saldo_anterior' => $previous, 'pagos_anteriores' => $current['pagos_aplicados_anteriores'], 'saldo_anterior_pendiente' => $remainingPrevious, 'resultado_generado' => $base['resultado_generado'], 'pagos_actual' => $current['pagos_aplicados_actual'], 'saldo_total' => $remainingPrevious + $base['resultado_generado'] - $current['pagos_aplicados_actual']];
+            }
+            return view('reportes.entregado', compact('clientes', 'clienteId', 'mes', 'entrega', 'liquidacion', 'desgloseActual'));
+        }
         $data = $this->buildReportData($reportes, $clientes, $clienteId, $mes);
 
         if (! $data) {
@@ -179,7 +195,7 @@ class ReporteMensualController extends Controller
                 throw ValidationException::withMessages(['reporte' => 'Los movimientos cambiaron mientras se preparaba el reporte. Revísalo y vuelve a intentar.']);
             }
             $date = Carbon::createFromFormat('!Y-m', $data['mes']);
-            $entrega = ReporteEntrega::create(['cliente_id' => $cliente->pk_cliente, 'mes_referencia' => $data['mes'], 'fecha_desde' => $date->copy()->startOfMonth(), 'fecha_hasta' => $date->copy()->endOfMonth(), 'cerrado_por' => $request->user()->id, 'cerrado_at' => now(), 'html_snapshot' => view('reportes.mensual_pdf', $viewData)->render()]);
+            $entrega = ReporteEntrega::create(['cliente_id' => $cliente->pk_cliente, 'mes_referencia' => $data['mes'], 'fecha_desde' => $date->copy()->startOfMonth(), 'fecha_hasta' => $date->copy()->endOfMonth(), 'cerrado_por' => $request->user()->id, 'cerrado_at' => now(), 'saldo_disponible_cierre' => $viewData['reporteFinanciero']['saldo_disponible_para_pago'], 'atribucion_snapshot' => \Illuminate\Support\Arr::only($viewData['reporteFinanciero']['periodo'], ['saldo_anterior_atribuido', 'resultado_generado', 'pagos_anticipados_incluidos_anterior']), 'saldo_pagos_snapshot' => app(\App\Services\PagoClientePeriodoService::class)->snapshotPagos($cliente->pk_cliente, $date->copy()->endOfMonth()->toDateString()), 'html_snapshot' => view('reportes.mensual_pdf', $viewData)->render()]);
             foreach ($ids as $id) DB::table('reporte_entrega_movimientos')->insert(['reporte_entrega_id' => $entrega->id, 'movimiento_id' => $id, 'movimiento_id_original' => $id]);
             ActivityLog::create(['user_id' => $request->user()->id, 'action' => 'report_delivered', 'model_type' => ReporteEntrega::class, 'model_id' => $entrega->id, 'module' => 'Reporte', 'new_values' => ['cliente_id' => $cliente->pk_cliente, 'mes' => $data['mes'], 'movimiento_ids' => $ids->all()]]);
         }, 3);
@@ -192,6 +208,8 @@ class ReporteMensualController extends Controller
         DB::transaction(function () use ($entrega, $request) {
             $entrega = ReporteEntrega::whereKey($entrega->id)->lockForUpdate()->firstOrFail();
             if ($entrega->reabierto_at) return;
+            if (\App\Models\PagoClientePeriodo::where('reporte_entrega_id', $entrega->id)->whereHas('pagos')->exists()) throw ValidationException::withMessages(['reporte' => 'El reporte tiene pagos asociados. Retira sus asignaciones antes de reabrirlo.']);
+            \App\Models\PagoClientePeriodo::where('reporte_entrega_id', $entrega->id)->delete();
             $entrega->update(['reabierto_at' => now(), 'reabierto_por' => $request->user()->id]);
             ActivityLog::create(['user_id' => $request->user()->id, 'action' => 'report_reopened', 'model_type' => ReporteEntrega::class, 'model_id' => $entrega->id, 'module' => 'Reporte', 'old_values' => ['status' => 'delivered'], 'new_values' => ['status' => 'reopened']]);
         }, 3);
@@ -252,10 +270,16 @@ class ReporteMensualController extends Controller
                 'iguala' => (float) ($periodo['igualas'] ?? 0),
                 'pagos_cliente_mes' => (float) $periodo['pagos_cliente'],
                 'pagos_cliente_da_mes' => (float) $periodo['pagos_cliente_da'],
-                'saldo_anterior' => (float) $reporteFinanciero['saldo_anterior'],
+                'saldo_anterior' => (float) $periodo['saldo_anterior_atribuido'],
                 'saldo_anterior_contable' => (float) $reporteFinanciero['saldo_anterior_contable'],
                 'saldo_anterior_liquidado' => (float) $reporteFinanciero['saldo_anterior_liquidado'],
-                'total_mes' => (float) $periodo['saldo_periodo'],
+                'total_mes' => (float) $periodo['total_pagar_periodo'],
+                'resultado_generado' => (float) $periodo['resultado_generado'],
+                'pagos_anteriores' => (float) $periodo['pagos_aplicados_anteriores'],
+                'pagos_sin_asignar' => (float) $periodo['pagos_sin_asignar'],
+                'pagos_futuros' => (float) $periodo['pagos_aplicados_futuros'],
+                'saldo_anterior_pendiente' => (float) $periodo['saldo_anterior_pendiente'],
+                'saldo_atribuido_total' => (float) $periodo['saldo_atribuido_total'],
                 'total_incluye_saldos' => (float) $reporteFinanciero['saldo_final'],
                 'saldo_periodo_contable' => (float) $periodo['saldo_periodo_contable'],
                 'saldo_periodo_liquidado' => (float) $periodo['saldo_periodo_liquidado'],

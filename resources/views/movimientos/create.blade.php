@@ -64,6 +64,38 @@
       </div>
       <p id="pago-cliente-da-info" @class(['hidden' => $field('concepto') !== 'pago_cliente_da', 'rounded bg-blue-50 p-2 text-sm text-blue-800'])>Este movimiento siempre afecta positivamente el saldo del cliente.</p>
 
+      @php
+        $linkedPeriod = $editing ? $movimiento->periodoPago : null;
+        $paymentMode = old('periodo_pago_modo', $linkedPeriod ? ($linkedPeriod->reporte_entrega_id ? 'reporte' : 'periodo') : 'sin_asignar');
+      @endphp
+      <div id="periodo-pago-panel" style="display:{{ $field('concepto') === 'pago_cliente' ? 'block' : 'none' }}">
+        <label class="block text-sm font-medium">Periodo que liquida el pago</label>
+        <select id="periodo_pago_modo" name="periodo_pago_modo" class="mt-1 w-full border rounded px-3 py-2">
+          <option value="sin_asignar" @selected($paymentMode === 'sin_asignar')>Sin asignar — revisar después</option>
+          <option value="reporte" @selected($paymentMode === 'reporte')>Reporte entregado</option>
+          <option value="periodo" @selected($paymentMode === 'periodo')>Periodo específico</option>
+        </select>
+        <div id="periodo-reporte-panel">
+          <label>Reporte entregado</label>
+          <select name="reporte_entrega_id" id="reporte_entrega_id" class="mt-1 w-full border rounded px-3 py-2">
+            <option value="">Selecciona un reporte</option>
+            @foreach($reportesPago as $r)
+              <option value="{{ $r->id }}" data-cliente="{{ $r->cliente_id }}" data-saldo="{{ $r->saldo_disponible_cierre }}" @selected(old('reporte_entrega_id', $linkedPeriod?->reporte_entrega_id) == $r->id)>{{ $r->mes_referencia }} — cliente #{{ $r->cliente_id }}{{ $r->saldo_disponible_cierre !== null ? ' — saldo $'.number_format((float)$r->saldo_disponible_cierre, 2) : ' — saldo requiere confirmación' }}</option>
+            @endforeach
+          </select>
+        </div>
+        <div id="periodo-mes-panel">
+          <label>Mes que liquida</label>
+          <input type="month" name="periodo_pago_mes" value="{{ old('periodo_pago_mes', $linkedPeriod?->mes_referencia) }}" class="mt-1 w-full border rounded px-3 py-2">
+          @if($periodosPago->isNotEmpty())<p>Periodos registrados: @foreach($periodosPago as $period) {{ $period->mes_referencia }} (cliente #{{ $period->cliente_id }}: {{ $period->resumen_liquidacion['estado'] }}@if($period->resumen_liquidacion['pendiente'] !== null), pendiente ${{ number_format($period->resumen_liquidacion['pendiente'], 2) }}, excedente ${{ number_format($period->resumen_liquidacion['excedente'], 2) }}@endif){{ !$loop->last ? ' ·' : '' }} @endforeach</p>@endif
+        </div>
+        <div id="periodo-saldo-panel">
+          <label>Saldo pendiente confirmado del periodo</label>
+          <input type="number" min="0" step="0.01" name="periodo_pago_saldo" value="{{ old('periodo_pago_saldo') }}" class="mt-1 w-full border rounded px-3 py-2">
+          <p>Solo para un periodo nuevo sin saldo numérico guardado: confirma el saldo pendiente actual antes de este pago, considerando los pagos ya registrados. No se calcula a partir de notas ni de la fecha del pago.</p>
+        </div>
+      </div>
+
       {{-- Propiedad --}}
       <div data-assignment-panel="propiedad">
         <label class="block text-sm font-medium">Propiedad</label>
@@ -94,7 +126,7 @@
 
       {{-- Periodo del movimiento --}}
       <div>
-        <label class="block text-sm font-medium">Periodo / fecha a la que corresponde</label>
+        <label id="fecha-movimiento-label" class="block text-sm font-medium">Periodo / fecha a la que corresponde</label>
         <input id="fecha" type="date" name="fecha" value="{{ $field('fecha', now()->toDateString()) instanceof \Carbon\CarbonInterface ? $field('fecha')->toDateString() : $field('fecha', now()->toDateString()) }}" class="mt-1 w-full border rounded px-3 py-2" required>
       </div>
 
@@ -190,6 +222,19 @@ document.addEventListener('DOMContentLoaded', () => {
   const afectaSaldoWrap = document.getElementById('afecta_saldo_cliente_wrap');
   const rentaSaldoInfo = document.getElementById('renta-saldo-info');
   const pagoClienteDaInfo = document.getElementById('pago-cliente-da-info');
+  const periodoPanel = document.getElementById('periodo-pago-panel');
+  const periodoModo = document.getElementById('periodo_pago_modo');
+  function togglePeriodoPago() {
+    const active = selConcepto.value === 'pago_cliente';
+    document.getElementById('fecha-movimiento-label').textContent = active ? 'Fecha del pago' : 'Periodo / fecha a la que corresponde';
+    periodoPanel.style.display = active ? 'block' : 'none';
+    document.getElementById('periodo-reporte-panel').style.display = active && periodoModo.value === 'reporte' ? 'block' : 'none';
+    document.getElementById('periodo-mes-panel').style.display = active && periodoModo.value === 'periodo' ? 'block' : 'none';
+    document.getElementById('periodo-saldo-panel').style.display = active && periodoModo.value !== 'sin_asignar' ? 'block' : 'none';
+    periodoModo.disabled = !active;
+  }
+  periodoModo.addEventListener('change', togglePeriodoPago);
+
 
   function actualizarRentaVigente() {
     const esRenta = selConcepto.value === 'renta';
@@ -270,6 +315,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   selConcepto.addEventListener('change', e => {
     toggleFieldsByConcept(e.target.value);
+    togglePeriodoPago();
     actualizarRentaVigente();
   });
   selProp.addEventListener('change', actualizarRentaVigente);
@@ -297,6 +343,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Estado inicial
   toggleAssignmentPanels();
   toggleFieldsByConcept(selConcepto.value);
+  togglePeriodoPago();
   actualizarRentaVigente();
   togglePaymentFields();
 });

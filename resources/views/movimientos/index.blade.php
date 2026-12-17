@@ -16,6 +16,12 @@
       <div class="mb-3 p-2 bg-green-100 border text-green-800 rounded">{{ session('ok') }}</div>
     @endif
 
+    @if(session('payment_summary'))
+      @php $payment = session('payment_summary'); @endphp
+      @if($payment['estado'] === 'requiere revisión')<p role="alert">La liquidación requiere revisión: cambiaron pagos incluidos en el saldo de referencia.</p>@else
+      <div role="status">Liquidación {{ $payment['estado'] }}: saldo ${{ number_format($payment['saldo'], 2) }}, pagado ${{ number_format($payment['pagado'], 2) }}, pendiente ${{ number_format($payment['pendiente'], 2) }}, excedente ${{ number_format($payment['excedente'], 2) }}. Solo pagos asignados, aprobados y liquidados.</div>@endif
+    @endif
+
     @if (session('error'))
       <div class="mb-3 p-2 bg-red-100 border text-red-800 rounded">{{ session('error') }}</div>
     @endif

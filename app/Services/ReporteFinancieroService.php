@@ -89,7 +89,7 @@ class ReporteFinancieroService
             ->get();
 
         $movimientos = (clone $baseQuery)
-            ->with(['cliente', 'propiedad', 'inquilino'])
+            ->with(['cliente', 'propiedad', 'inquilino', 'periodoPago'])
             ->whereBetween('fecha', [$inicio->toDateString(), $fin->toDateString()])
             ->orderBy('fecha')
             ->orderBy('id')
@@ -109,6 +109,28 @@ class ReporteFinancieroService
         $liquidados = $this->resumenLiquidados($movimientosFinancieros);
         $saldoContable = $saldoAnteriorContable + $periodo['saldo_periodo_contable'];
         $saldoLiquidado = $saldoAnteriorLiquidado + $periodo['saldo_periodo_liquidado'];
+        // The accounting balance remains date-based; attribution is explicit and can cross dates.
+        $referenceMonth = $inicio->format('Y-m');
+        $attributedQuery = clone $baseQuery;
+        $attributed = $attributedQuery->where('concepto', 'pago_cliente')->whereNotNull('pago_cliente_periodo_id')->with('periodoPago')->get();
+        $attributed = $this->movimientosQueAfectanSaldo($attributed);
+        $previousPaid = (float) $attributed->filter(fn (Movimiento $m) => $m->periodoPago && $m->periodoPago->mes_referencia < $referenceMonth && $m->fecha->toDateString() >= $inicio->toDateString())->sum('importe');
+        $currentPaid = (float) $attributed->filter(fn (Movimiento $m) => $m->periodoPago && $m->periodoPago->mes_referencia === $referenceMonth)->sum('importe');
+        $prepaidFuture = (float) $attributed->filter(fn (Movimiento $m) => $m->periodoPago && $m->periodoPago->mes_referencia >= $referenceMonth && $m->fecha->toDateString() < $inicio->toDateString())->sum('importe');
+        $payments = $movimientosFinancieros->where('concepto', 'pago_cliente');
+        $futurePaid = (float) $payments->filter(fn (Movimiento $m) => $m->periodoPago && $m->periodoPago->mes_referencia > $referenceMonth)->sum('importe');
+        $unassignedPaid = (float) $payments->filter(fn (Movimiento $m) => ! $m->pago_cliente_periodo_id)->sum('importe');
+        $generated = (float) $periodo['saldo_periodo_contable'] + (float) $periodo['pagos_cliente'];
+        $periodo['resultado_generado'] = $generated;
+        $periodo['pagos_anticipados_incluidos_anterior'] = $prepaidFuture;
+        $periodo['saldo_anterior_atribuido'] = $saldoAnteriorContable + $prepaidFuture;
+        $periodo['pagos_aplicados_anteriores'] = $previousPaid;
+        $periodo['pagos_aplicados_actual'] = $currentPaid;
+        $periodo['pagos_sin_asignar'] = $unassignedPaid;
+        $periodo['pagos_aplicados_futuros'] = $futurePaid;
+        $periodo['total_pagar_periodo'] = $generated - $currentPaid;
+        $periodo['saldo_anterior_pendiente'] = $periodo['saldo_anterior_atribuido'] - $previousPaid;
+        $periodo['saldo_atribuido_total'] = $periodo['saldo_anterior_pendiente'] + $periodo['total_pagar_periodo'];
 
         return [
             'entidad' => $entidad,
