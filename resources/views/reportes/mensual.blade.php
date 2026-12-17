@@ -246,7 +246,7 @@
         <table class="min-w-full text-sm">
             <thead class="bg-gray-50 border-b">
             <tr>
-              <th class="text-left px-3 py-2">Periodo / fecha a la que corresponde · Mes correspondiente</th>
+              <th class="text-left px-3 py-2">Fecha de pago / periodo que liquida</th>
                 <th class="text-right px-3 py-2">Importe</th>
                 <th class="text-left px-3 py-2">Forma</th>
                 <th class="text-left px-3 py-2">Notas</th>
@@ -255,7 +255,7 @@
             <tbody>
             @forelse ($pagosCliente as $m)
             <tr class="border-b">
-                <td class="px-3 py-2">{{ optional($m->fecha)->format('Y-m-d') }}<br><small>Mes correspondiente: {{ $m->fecha ? ucfirst($m->fecha->copy()->locale('es')->translatedFormat('F Y')) : '—' }}</small></td>
+                <td class="px-3 py-2">{{ optional($m->fecha)->format('Y-m-d') }}<br><small>Periodo que liquida: {{ $m->periodoPago?->mes_referencia ?? 'Sin asignar' }}</small></td>
                 <td class="px-3 py-2 text-right">${{ number_format((float) $m->importe, 2) }}</td>
                 <td class="px-3 py-2">{{ ucfirst($m->forma_pago) }}</td>
                 <td class="px-3 py-2">{{ $m->notas ?? '—' }}</td>
@@ -293,11 +293,17 @@
               ['label' => 'TOTAL IGUALAS / COMISIONES DE ADMINISTRACIÓN', 'importe' => $resumen['iguala'] ?? 0, 'rowClass' => 'border-t', 'labelClass' => 'font-semibold', 'valueClass' => 'font-semibold'],
               ['label' => 'PAGOS AL CLIENTE (MES)', 'importe' => $resumen['pagos_cliente_mes'] ?? 0],
               ['label' => 'PAGOS CLIENTE A DA', 'importe' => $resumen['pagos_cliente_da_mes'] ?? 0],
+              ['label' => 'PAGOS A SALDOS ANTERIORES', 'importe' => $resumen['pagos_anteriores'] ?? 0],
+              ['label' => 'SALDO ANTERIOR PENDIENTE (CONTABLE)', 'importe' => $resumen['saldo_anterior_pendiente'] ?? 0],
+              ['label' => 'PAGOS A PERIODOS FUTUROS', 'importe' => $resumen['pagos_futuros'] ?? 0],
+              ['label' => 'PAGOS SIN PERIODO ASIGNADO', 'importe' => $resumen['pagos_sin_asignar'] ?? 0],
+              ['label' => 'RESULTADO GENERADO DEL PERIODO', 'importe' => $resumen['resultado_generado'] ?? 0],
               ['label' => 'SALDO DE MESES ANTERIORES', 'importe' => $resumen['saldo_anterior'] ?? 0, 'rowClass' => 'border-t', 'labelClass' => 'font-semibold', 'valueClass' => 'font-semibold'],
               ['label' => 'SALDO ANTERIOR CONTABLE', 'importe' => $resumen['saldo_anterior_contable'] ?? 0],
               ['label' => 'SALDO ANTERIOR LIQUIDADO', 'importe' => $resumen['saldo_anterior_liquidado'] ?? 0],
               ['label' => 'PENDIENTE POR COBRAR', 'importe' => $resumen['pendiente_por_cobrar'] ?? 0],
               ['label' => 'PENDIENTE POR PAGAR / LIQUIDAR', 'importe' => $resumen['pendiente_por_pagar_o_liquidar'] ?? 0],
+              ['label' => 'SALDO PENDIENTE TOTAL ATRIBUIDO', 'importe' => $resumen['saldo_atribuido_total'] ?? 0],
               ['label' => 'TOTAL A PAGAR DEL MES', 'importe' => $resumen['total_mes'] ?? 0, 'rowClass' => 'border-t', 'labelClass' => 'font-semibold', 'valueClass' => 'font-semibold'],
               ['label' => 'SALDO PERIODO LIQUIDADO', 'importe' => $resumen['saldo_periodo_liquidado'] ?? 0],
               ['label' => 'SALDO CONTABLE FINAL', 'importe' => $resumen['saldo_contable'] ?? $resumen['total_incluye_saldos'] ?? 0, 'rowClass' => 'border-t', 'labelClass' => 'text-lg font-bold', 'valueClass' => 'text-lg font-bold'],

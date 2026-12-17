@@ -18,6 +18,7 @@ class Movimiento extends Model
     protected $table = 'movimientos';
 
     protected $fillable = [
+        'pago_cliente_periodo_id',
         'cliente_id',
         'propiedad_id',
         'inquilino_id',
@@ -50,6 +51,8 @@ class Movimiento extends Model
         'approved_at' => 'datetime',
         'auto_generated' => 'boolean',
     ];
+
+    public function periodoPago() { return $this->belongsTo(PagoClientePeriodo::class, 'pago_cliente_periodo_id'); }
 
     public function cliente()
     {

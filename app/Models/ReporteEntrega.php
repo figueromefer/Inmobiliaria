@@ -8,7 +8,7 @@ class ReporteEntrega extends Model
 {
     protected $table = 'reporte_entregas';
     protected $guarded = [];
-    protected $casts = ['cerrado_at' => 'datetime', 'reabierto_at' => 'datetime', 'fecha_desde' => 'date', 'fecha_hasta' => 'date'];
+    protected $casts = ['cerrado_at' => 'datetime', 'reabierto_at' => 'datetime', 'fecha_desde' => 'date', 'fecha_hasta' => 'date', 'saldo_pagos_snapshot' => 'array', 'atribucion_snapshot' => 'array'];
 
     public function movimientos()
     {
