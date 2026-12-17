@@ -5,6 +5,49 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase; use Illuminate\Support\Facades\Schema; use Tests\TestCase;
 class AutomaticContractChargesTest extends TestCase {
  use RefreshDatabase;
+ public function test_automatic_iguala_keeps_trace_and_real_notes_during_recalculation(): void
+ {
+  [$client, $property] = $this->fixture();
+  $rent = $this->rent($property, $client, 10000);
+  $service = app(AutomaticContractChargeService::class);
+  $service->reconcileMonthlyCommission($rent);
+  $charge = Movimiento::where('source_movimiento_id', $rent->id)->sole();
+  $this->assertNull($charge->notas);
+  $this->assertSame($rent->id, $charge->sourceMovimiento->id);
+  $charge->update(['notas' => 'Nota de la operadora']);
+  $rent->update(['importe' => 5000]);
+  $service->reconcileMonthlyCommission($rent);
+  $this->assertSame('Nota de la operadora', $charge->fresh()->notas);
+  $this->assertEquals(500, $charge->fresh()->importe);
+  $this->assertSame(1, Movimiento::where('source_movimiento_id', $rent->id)->count());
+  $this->assertDatabaseHas('activity_logs', ['model_type' => Movimiento::class, 'model_id' => $charge->id, 'action' => 'updated']);
+ }
+
+ public function test_old_technical_notes_are_hidden_only_in_display_without_erasing_data(): void
+ {
+  [$client, $property] = $this->fixture();
+  $rent = $this->rent($property, $client, 10000);
+  app(AutomaticContractChargeService::class)->reconcileMonthlyCommission($rent);
+  $charge = Movimiento::where('source_movimiento_id', $rent->id)->sole();
+  $note = 'Iguala automatizada de MOV-000012';
+  $charge->update(['notas' => $note]);
+  $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+  $params = ['cliente_id' => $client->pk_cliente, 'mes' => now()->format('Y-m')];
+  $response = $this->actingAs($admin)->get(route('reportes.mensual', $params))->assertOk()->assertDontSee($note);
+  $this->assertStringNotContainsString($note, view('reportes.mensual_pdf', $response->original->getData())->render());
+  $this->get(route('movimientos.edit', $charge))->assertOk()->assertDontSee($note);
+  $this->assertNull($charge->fresh()->notas_visibles);
+  $this->assertSame($note, $charge->fresh()->notas);
+  $this->assertSame($rent->id, $charge->fresh()->sourceMovimiento->id);
+  app(AutomaticContractChargeService::class)->reconcileMonthlyCommission($rent);
+  $this->assertSame($note, $charge->fresh()->notas);
+  $charge->update(['notas' => 'Seguimiento de la operadora']);
+  $this->actingAs($admin)->get(route('reportes.mensual', $params))->assertSee('Seguimiento de la operadora');
+  $this->get(route('movimientos.edit', $charge))->assertSee('Seguimiento de la operadora');
+  $manual = new Movimiento(['concepto' => 'iguala', 'notas' => $note, 'auto_generated' => false]);
+  $this->assertSame($note, $manual->notas_visibles);
+ }
+
  private function fixture(float $percent=10, float $initial=0): array { $c=Cliente::create(['nombre'=>'C','rfc'=>'XAXX010101000','domicilio'=>'D']); $p=Propiedad::create(['fk_cliente'=>$c->pk_cliente,'alias'=>'P'.uniqid()]); $contract=Contrato::create(['fk_cliente'=>$c->pk_cliente,'fk_propiedad'=>$p->pk_propiedad,'fecha'=>now(),'fecha_inicio'=>now()->startOfMonth(),'fecha_fin'=>now()->endOfMonth(),'comision_mensual'=>$percent,'comision_renta'=>$initial,'origen'=>'privado']); return [$c,$p,$contract]; }
  private function rent(Propiedad $p, Cliente $c, float $amount, string $status='approved', string $payment='efectivo'): Movimiento { return Movimiento::create(['cliente_id'=>$c->pk_cliente,'propiedad_id'=>$p->pk_propiedad,'asignado_a_tipo'=>'propiedad','concepto'=>'renta','fecha'=>now(),'importe'=>$amount,'forma_pago'=>$payment,'approval_status'=>$status,'estado_pago'=>$status==='approved'?'liquidado':'pendiente','afecta_saldo_cliente'=>true]); }
  public function test_monthly_commission_is_per_rent_idempotent_and_recalculates(): void { [$c,$p]=$this->fixture(); $r=$this->rent($p,$c,10000); $s=app(AutomaticContractChargeService::class); $s->reconcileMonthlyCommission($r); $s->reconcileMonthlyCommission($r); $this->assertDatabaseCount('movimientos',2); $this->assertDatabaseHas('movimientos',['source_movimiento_id'=>$r->id,'importe'=>1000,'automation_type'=>'monthly_commission','auto_generated'=>1,'afecta_saldo_cliente'=>1]); $r->update(['importe'=>4000]); $s->reconcileMonthlyCommission($r); $this->assertDatabaseHas('movimientos',['source_movimiento_id'=>$r->id,'importe'=>400]); }

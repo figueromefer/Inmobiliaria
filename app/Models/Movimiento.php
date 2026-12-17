@@ -78,6 +78,16 @@ class Movimiento extends Model
     public function automaticCharge() { return $this->hasOne(self::class, 'source_movimiento_id'); }
     public function contrato() { return $this->belongsTo(Contrato::class, 'contrato_id'); }
 
+    public function getNotasVisiblesAttribute(): ?string
+    {
+        $notes = $this->notas;
+        if ($this->concepto === 'iguala' && $this->auto_generated && $this->automation_type === 'monthly_commission'
+            && is_string($notes) && preg_match('/^\s*Iguala\s+autom(?:ática|atica|atizada)\s+de\s+MOV-\d+\s*[.]?\s*$/iu', $notes)) {
+            return null;
+        }
+        return $notes;
+    }
+
     public function getAsignadoNombreAttribute(): string
     {
         return match ($this->asignado_a_tipo) {

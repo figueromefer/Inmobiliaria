@@ -174,7 +174,7 @@
       {{-- Notas --}}
       <div>
         <label class="block text-sm font-medium">Notas</label>
-        <textarea name="notas" rows="3" class="mt-1 w-full border rounded px-3 py-2">{{ $field('notas') }}</textarea>
+        <textarea name="notas" rows="3" class="mt-1 w-full border rounded px-3 py-2">{{ old('notas', $editing ? $movimiento->notas_visibles : null) }}</textarea>
       </div>
 
       {{-- Comprobante --}}
