@@ -125,7 +125,7 @@ $confidenceNote = function ($confidence) {
 <span>Usar cliente existente</span>
 </label>
 <label class="flex items-center gap-2">
-<input type="radio" name="cliente_action" value="new" @checked(!$clienteSuggested)>
+<input type="radio" name="cliente_action" value="new" @checked(!$clienteSuggested && !str_contains($clienteSuggestion['reason'], 'revisión manual'))>
 <span>Crear cliente nuevo con los datos recibidos</span>
 </label>
 
@@ -188,7 +188,7 @@ class="w-full rounded-lg border-gray-300 shadow-sm"
 <option value="">Seleccionar propiedad…</option>
 @foreach($propiedades as $propiedad)
 <option value="{{ $propiedad->pk_propiedad }}" data-cliente="{{ $propiedad->fk_cliente }}" @selected($propiedadSuggested && $propiedadSuggested->pk_propiedad === $propiedad->pk_propiedad)>
-{{ $propiedad->alias ?: $propiedad->domicilio }}{{ $propiedad->domicilio ? ' — '.$propiedad->domicilio : '' }}
+ID {{ $propiedad->pk_propiedad }} — {{ $propiedad->alias ?: 'Sin alias' }} — {{ $propiedad->domicilio ?: 'Sin domicilio' }}
 </option>
 @endforeach
 </select>

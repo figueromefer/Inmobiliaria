@@ -50,7 +50,18 @@
                 @foreach($tenants as $tenant)
                     <form method="POST" action="{{ route('contratos.privados.completion.link', $draft) }}" class="flex justify-between items-center border-t py-2">@csrf<input type="hidden" name="entity" value="inquilino"><input type="hidden" name="entity_id" value="{{ $tenant->id }}"><input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}"><span>{{ $tenant->nombre }} · {{ $tenant->correo ?: 'Sin correo' }} · {{ $tenant->telefono ?: 'Sin teléfono' }}</span><button class="contract-completion-cta">Seleccionar arrendatario</button></form>
                 @endforeach
-                @if($tenants->isEmpty())<p>No se encontraron arrendatarios. Busca por nombre, correo o teléfono, o registra uno antes de continuar.</p>@endif
+                @if($tenants->isEmpty() && $draft->requiresTenantLink())
+                    <form method="POST" action="{{ route('contratos.privados.completion.tenant.create', $draft) }}" class="space-y-3">
+                        @csrf
+                        <input type="hidden" name="expected_version_id" value="{{ $draft->current_version_id }}">
+                        <p>Revisa y corrige los datos antes de crear el registro. Estas correcciones solo afectan al registro del arrendatario.</p>
+                        @foreach(['nombre' => ['Nombre', 'full_name'], 'nacionalidad' => ['Nacionalidad', 'nationality'], 'domicilio' => ['Domicilio', 'address'], 'telefono' => ['Teléfono', 'phone'], 'correo' => ['Correo', 'email']] as $field => [$label, $key])
+                            @php $value = data_get($draft->currentVersion->canonical_payload, 'lessee.person.'.$key); if ($field === 'nombre' && ! $value) $value = data_get($draft->currentVersion->canonical_payload, 'lessee.person.legal_name'); if (trim((string) $value) === '-') $value = null; @endphp
+                            <label class="block">{{ $label }} <input name="{{ $field }}" value="{{ old($field, $value) }}" class="w-full rounded border-gray-300" {{ $field === 'nombre' ? 'required' : '' }}></label>
+                        @endforeach
+                        <button class="contract-completion-cta" type="submit">Crear arrendatario con los datos del contrato</button>
+                    </form>
+                @endif
             @endif
         </section>
         <section class="bg-white rounded shadow p-5 space-y-3"><h3 class="font-bold text-lg">4. Revisar y publicar</h3>

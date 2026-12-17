@@ -3,6 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Cliente;
+use App\Models\ActivityLog;
+use App\Models\ContractDocumentVersion;
+use App\Services\ContractManualReviewService;
+use App\Services\ContractTenantReconciliationService;
+use App\Exceptions\ContractFinalizationException;
 use App\Models\ContractDraft;
 use App\Models\Inquilino;
 use App\Models\Propiedad;
@@ -31,6 +36,7 @@ class ContractCompletionController extends Controller
         $tenants = ! $draft->inquilino_id && mb_strlen($tenantQuery) >= 2
             ? Inquilino::where(fn ($q) => $q->where('nombre', 'like', '%'.$tenantQuery.'%')->orWhere('correo', 'like', '%'.$tenantQuery.'%')->orWhere('telefono', 'like', '%'.$tenantQuery.'%'))->orderBy('nombre')->limit(30)->get()
             : collect();
+        if (session('tenant_candidates')) $tenants = Inquilino::whereIn('id', session('tenant_candidates'))->orderBy('nombre')->get();
         $properties = $draft->cliente_id ? Propiedad::where('fk_cliente', $draft->cliente_id)->orderBy('alias')->get() : collect();
         $address = Str::ascii(Str::lower((string) data_get($draft->currentVersion->canonical_payload, 'leased_property.address')));
         $suggestions = $properties->filter(function ($property) use ($address) {
@@ -64,6 +70,56 @@ class ContractCompletionController extends Controller
             $reconciliation->link($locked, $data['entity'], (int) $data['entity_id'], $request->user(), $request);
         });
         return redirect()->route('contratos.privados.completion.show', $draft)->with('success', 'Datos seleccionados correctamente.');
+    }
+
+    public function createTenant(Request $request, ContractDraft $draft, ContractManualReviewService $reviews, ContractTenantReconciliationService $matching)
+    {
+        $this->checkDraft($draft);
+        $fields = ['nombre', 'nacionalidad', 'domicilio', 'telefono', 'correo'];
+        $input = [];
+        foreach ($fields as $field) {
+            $value = $request->input($field);
+            $input[$field] = is_string($value) && trim($value) !== '' && trim($value) !== '-' ? trim($value) : null;
+        }
+        $request->merge($input);
+        $data = $request->validate([
+            'expected_version_id' => 'required|integer|min:1',
+            'nombre' => 'required|string|max:255', 'nacionalidad' => 'nullable|string|max:100',
+            'domicilio' => 'nullable|string|max:255', 'telefono' => 'nullable|string|max:50',
+            'correo' => 'nullable|email|max:191',
+        ]);
+        $document = ContractDocumentVersion::where('contract_draft_version_id', $data['expected_version_id'])->orderByDesc('document_version')->first();
+        if (! $document) throw ValidationException::withMessages(['documento' => 'Revisa el documento vigente antes de crear el arrendatario.']);
+        try {
+            $reviews->assertDriveUnchanged($document);
+        } catch (ContractFinalizationException $e) {
+            throw ValidationException::withMessages(['documento' => $e->getMessage()]);
+        }
+        if (in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true) && DB::transactionLevel() === 0) {
+            DB::statement('SET TRANSACTION ISOLATION LEVEL SERIALIZABLE');
+        }
+        $candidates = DB::transaction(function () use ($draft, $document, $data, $request, $matching, $reviews) {
+            $locked = ContractDraft::whereKey($draft->id)->lockForUpdate()->firstOrFail();
+            if ((int) $locked->current_version_id !== (int) $data['expected_version_id']) throw ValidationException::withMessages(['expected_version_id' => 'Los datos cambiaron. Recarga y revisa el documento.']);
+            if ($locked->contrato_id || $locked->finalization_key || in_array($locked->status, [ContractDraft::STATUS_PUBLISHED, ContractDraft::STATUS_CANCELLED, ContractDraft::STATUS_SUPERSEDED], true)) throw ValidationException::withMessages(['inquilino' => 'El borrador ya no admite cambios.']);
+            if ($locked->inquilino_id) return [];
+            $locked->load('currentVersion');
+            if (! $locked->requiresTenantLink()) throw ValidationException::withMessages(['inquilino' => 'El contrato no requiere vincular un arrendatario.']);
+            $doc = ContractDocumentVersion::whereKey($document->id)->lockForUpdate()->firstOrFail();
+            $latestId = ContractDocumentVersion::where('contract_draft_version_id', $locked->current_version_id)->orderByDesc('document_version')->value('id');
+            if ((int) $doc->id !== (int) $latestId || $doc->status !== ContractDocumentVersion::STATUS_GENERATED || ! $doc->reviewed_at || ! $doc->reviewed_by || $doc->snapshot_hash !== $locked->currentVersion->payload_hash || $doc->reviewed_drive_version !== $document->reviewed_drive_version || $doc->reviewed_docs_revision_id !== $document->reviewed_docs_revision_id || $doc->drive_file_id !== $document->drive_file_id || $doc->url !== $document->url || ! ContractManualReviewService::hasValidIdentity($doc)) throw ValidationException::withMessages(['documento' => 'El documento revisado cambió. Revísalo nuevamente.']);
+            $tenants = Inquilino::where('id', '>=', 0)->orderBy('id')->lockForUpdate()->get();
+            $match = $matching->match(['full_name' => $data['nombre'], 'email' => $data['correo'], 'phone' => $data['telefono']], $tenants);
+            if ($match['candidates']) return collect($match['candidates'])->pluck('id')->all();
+            $now = now();
+            $id = DB::table('inquilinos')->insertGetId(collect($data)->only(['nombre', 'nacionalidad', 'domicilio', 'telefono', 'correo'])->all() + ['created_at' => $now, 'updated_at' => $now]);
+            $updated = ContractDraft::whereKey($locked->id)->whereNull('inquilino_id')->update(['inquilino_id' => $id]);
+            if ($updated !== 1) throw new \RuntimeException('No se pudo vincular el arrendatario.');
+            ActivityLog::create(['user_id' => $request->user()->id, 'action' => 'contract_completion_tenant_created', 'model_type' => ContractDraft::class, 'model_id' => $locked->id, 'module' => 'Contrato', 'old_values' => ['inquilino_id' => null], 'new_values' => ['inquilino_id' => $id, 'contract_draft_version_id' => $locked->current_version_id, 'contract_document_version_id' => $doc->id]]);
+            return [];
+        }, 3);
+        if ($candidates) return redirect()->route('contratos.privados.completion.show', $draft)->withInput()->with('tenant_candidates', $candidates)->withErrors(['inquilino' => 'Se encontraron posibles duplicados. Revisa y selecciona un arrendatario existente.']);
+        return redirect()->route('contratos.privados.completion.show', $draft)->with('success', 'Arrendatario vinculado correctamente.');
     }
 
     public function success(ContractDraft $draft)

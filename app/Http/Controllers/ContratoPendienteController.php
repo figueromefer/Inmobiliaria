@@ -375,8 +375,21 @@ class ContratoPendienteController extends Controller
 
         $correo = $this->normalizeEmail($mapped['correo_solicitante'] ?? null);
         if ($correo !== '') {
-            $cliente = Cliente::whereNull('deleted_at')->get()->first(fn ($cliente) => $this->normalizeEmail($cliente->correo) === $correo);
-            if ($cliente) return $this->suggestion($cliente, 'alta', 'Correo exacto', 100);
+            $clientes = Cliente::whereNull('deleted_at')->get();
+            $emailMatches = $clientes->filter(fn ($cliente) => $this->normalizeEmail($cliente->correo) === $correo);
+            $nameMatch = $this->bestTextMatch($clientes, $mapped['nombre_solicitante'] ?? null, fn ($cliente) => [$cliente->nombre]);
+            if ($emailMatches->count() > 1 || ($emailMatches->isNotEmpty() && $nameMatch && $nameMatch['score'] >= 78 && ! $emailMatches->contains('pk_cliente', $nameMatch['model']->pk_cliente))) {
+                return $this->suggestion(null, 'ninguna', 'Correo y nombre ambiguos; selecciona el cliente tras revisión manual', 0);
+            }
+            $cliente = $emailMatches->first();
+            if ($cliente) {
+                $nombre = $this->normalizeForMatch($mapped['nombre_solicitante'] ?? null);
+                if ($nombre !== '' && $this->normalizeForMatch($cliente->nombre) !== $nombre) {
+                    similar_text($nombre, $this->normalizeForMatch($cliente->nombre), $similarity);
+                    if ($similarity < 78) return $this->suggestion(null, 'ninguna', 'Correo y nombre distintos; selecciona el cliente tras revisión manual', 0);
+                }
+                return $this->suggestion($cliente, 'alta', 'Correo exacto', 100);
+            }
         }
 
         $candidate = $this->bestTextMatch(
