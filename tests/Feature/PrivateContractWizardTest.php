@@ -22,6 +22,78 @@ class PrivateContractWizardTest extends TestCase
     use RefreshDatabase;
     use \Tests\Support\PreparesReviewedContractDocument;
 
+    public function test_completion_creates_reviewed_tenant_atomically_and_enables_finalization(): void
+    {
+        [$draft, $agent] = $this->completeDraft();
+        $draft->update(['inquilino_id' => null]);
+        $this->prepareReviewedDocument($draft, $agent);
+        $this->actingAs($agent)->get(route('contratos.privados.completion.show', $draft))->assertSee('Crear arrendatario con los datos del contrato')->assertDontSee('Finalizar y publicar contrato');
+        $data = ['expected_version_id' => $draft->current_version_id, 'nombre' => 'Maria Yleana Gonzalez Bueno', 'nacionalidad' => 'MEXICANA', 'domicilio' => '-', 'telefono' => '3331060097', 'correo' => 'ylab@hotmail.com'];
+        $this->post(route('contratos.privados.completion.tenant.create', $draft), $data)->assertSessionHasNoErrors();
+        $tenant = $draft->fresh()->inquilino;
+        $this->assertSame('ylab@hotmail.com', $tenant->correo);
+        $this->assertNull($tenant->domicilio);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'contract_completion_tenant_created', 'model_id' => $draft->id]);
+        $this->get(route('contratos.privados.completion.show', $draft))->assertSee('Finalizar y publicar contrato');
+        $this->post(route('contratos.privados.completion.tenant.create', $draft), $data)->assertSessionHasNoErrors();
+        $this->assertSame(1, Inquilino::where('nombre', 'Maria Yleana Gonzalez Bueno')->count());
+    }
+
+    public function test_completion_rejects_each_duplicate_identifier_and_stale_version(): void
+    {
+        [$draft, $agent] = $this->completeDraft();
+        $draft->update(['inquilino_id' => null]);
+        $this->prepareReviewedDocument($draft, $agent);
+        Inquilino::create(['nombre' => 'María Yleana González Bueno', 'correo' => 'test@example.com', 'telefono' => '(33) 3106-0097']);
+        $base = ['expected_version_id' => $draft->current_version_id, 'nombre' => 'Otra persona', 'correo' => 'other@example.com', 'telefono' => '3311112222'];
+        foreach ([['correo' => ' TEST@example.com '], ['telefono' => '3331060097'], ['nombre' => 'MARIA YLEANA GONZALEZ BUENO']] as $change) {
+            $this->actingAs($agent)->post(route('contratos.privados.completion.tenant.create', $draft), array_replace($base, $change))->assertSessionHasErrors('inquilino')->assertSessionHas('tenant_candidates');
+            $this->assertNull($draft->fresh()->inquilino_id);
+        }
+        $this->post(route('contratos.privados.completion.tenant.create', $draft), array_replace($base, ['expected_version_id' => 99999]))->assertSessionHasErrors();
+        $this->assertNull($draft->fresh()->inquilino_id);
+    }
+
+    public function test_completion_rejects_changed_draft_or_drive_review(): void
+    {
+        [$draft, $agent] = $this->completeDraft();
+        $draft->update(['inquilino_id' => null]);
+        $this->prepareReviewedDocument($draft, $agent);
+        $oldVersion = $draft->current_version_id;
+        app(ContractDraftVersioningService::class)->appendVersion($draft, $draft->currentVersion->canonical_payload, null, ContractDraftPayload::SCHEMA_VERSION, 'other', $agent->id);
+        $data = ['expected_version_id' => $oldVersion, 'nombre' => 'Nueva persona', 'correo' => 'new@example.com'];
+        $this->actingAs($agent)->post(route('contratos.privados.completion.tenant.create', $draft), $data)->assertSessionHasErrors('expected_version_id');
+        $this->assertDatabaseMissing('inquilinos', ['nombre' => 'Nueva persona']);
+    }
+
+    public function test_completion_rejects_document_changed_after_review(): void
+    {
+        [$draft, $agent] = $this->completeDraft();
+        $draft->update(['inquilino_id' => null]);
+        $this->prepareReviewedDocument($draft, $agent);
+        $this->app->bind(\App\Services\ContractDriveMetadataService::class, fn () => new class extends \App\Services\ContractDriveMetadataService {
+            public function read(string $fileId): array { return ['version' => '2', 'revisionId' => 'changed', 'modifiedTime' => '2026-01-02T00:00:00Z']; }
+        });
+        $this->actingAs($agent)->post(route('contratos.privados.completion.tenant.create', $draft), ['expected_version_id' => $draft->current_version_id, 'nombre' => 'Nueva persona'])->assertSessionHasErrors('documento');
+        $this->assertDatabaseMissing('inquilinos', ['nombre' => 'Nueva persona']);
+    }
+
+    public function test_completion_rolls_back_tenant_when_link_fails(): void
+    {
+        [$draft, $agent] = $this->completeDraft();
+        $draft->update(['inquilino_id' => null]);
+        $this->prepareReviewedDocument($draft, $agent);
+        \Illuminate\Support\Facades\DB::connection()->beforeExecuting(function (string $query): void {
+            if (str_starts_with(strtolower($query), 'update') && str_contains($query, 'contract_drafts') && str_contains($query, 'inquilino_id')) {
+                throw new \RuntimeException('fallo simulado al vincular');
+            }
+        });
+        $this->actingAs($agent)->post(route('contratos.privados.completion.tenant.create', $draft), ['expected_version_id' => $draft->current_version_id, 'nombre' => 'Nueva persona', 'correo' => 'new@example.com'])->assertStatus(500);
+        $this->assertDatabaseMissing('inquilinos', ['nombre' => 'Nueva persona']);
+        $this->assertDatabaseMissing('activity_logs', ['action' => 'contract_completion_tenant_created', 'model_id' => $draft->id]);
+        $this->assertNull($draft->fresh()->inquilino_id);
+    }
+
     public function test_prepared_snapshot_is_rendered_by_the_shared_internal_capture_form(): void
     {
         [$draft, $agent] = $this->draft();
