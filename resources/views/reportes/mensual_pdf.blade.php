@@ -106,7 +106,8 @@
 <div class="header">
     <img src="{{ public_path('images/logo.png') }}" alt="Logo Dorantes Aranda &amp; Asociados">
     <h2>Reporte mensual — {{ $cliente->nombre ?? 'Cliente' }}</h2>
-    <div>{{ $reporteFecha->translatedFormat('F Y') }}</div>
+    <div>Mes de referencia: {{ $reporteFecha->translatedFormat('F Y') }}</div>
+    @if(!empty($fechaDesde) && !empty($fechaHasta))<div>Periodo de movimientos: {{ \Carbon\Carbon::parse($fechaDesde)->format('d/m/Y') }} a {{ \Carbon\Carbon::parse($fechaHasta)->format('d/m/Y') }}</div>@endif
 </div>
 
 {{-- 1) Rentas recabadas --}}

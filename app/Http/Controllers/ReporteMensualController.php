@@ -33,6 +33,10 @@ class ReporteMensualController extends Controller
         }
 
         $entrega = $this->entregaActiva($clienteId, $mes);
+        if ($entrega && ($request->has('fecha_desde') || $request->has('fecha_hasta'))) {
+            [$requestedStart, $requestedEnd] = $this->rango($request, $mes);
+            if ($requestedStart !== $entrega->fecha_desde->toDateString() || $requestedEnd !== $entrega->fecha_hasta->toDateString()) throw ValidationException::withMessages(['fecha_desde' => 'El reporte entregado tiene otro rango; reábrelo antes de modificarlo.']);
+        }
         if ($entrega) {
             $periodoPago = \App\Models\PagoClientePeriodo::where('reporte_entrega_id', $entrega->id)->first();
             if (! $periodoPago && $entrega->saldo_disponible_cierre !== null && $entrega->saldo_pagos_snapshot !== null) {
@@ -41,7 +45,7 @@ class ReporteMensualController extends Controller
             $liquidacion = $periodoPago ? app(\App\Services\PagoClientePeriodoService::class)->resumen($periodoPago) : null;
             $desgloseActual = null;
             if ($entrega->atribucion_snapshot !== null && ($liquidacion['estado'] ?? null) !== 'requiere revisión') {
-                $financial = $reportes->generarPorCliente($clienteId, $entrega->fecha_desde, $entrega->fecha_hasta);
+                $financial = $reportes->generarPorCliente($clienteId, $entrega->fecha_desde, $entrega->fecha_hasta, ['mes_referencia' => $mes]);
                 $current = $financial['periodo'];
                 $base = $entrega->atribucion_snapshot;
                 $previous = $base['saldo_anterior_atribuido'] + $current['pagos_anticipados_incluidos_anterior'] - $base['pagos_anticipados_incluidos_anterior'];
@@ -50,7 +54,8 @@ class ReporteMensualController extends Controller
             }
             return view('reportes.entregado', compact('clientes', 'clienteId', 'mes', 'entrega', 'liquidacion', 'desgloseActual'));
         }
-        $data = $this->buildReportData($reportes, $clientes, $clienteId, $mes);
+        [$desde, $hasta] = $this->rango($request, $mes);
+        $data = $this->buildReportData($reportes, $clientes, $clienteId, $mes, $desde, $hasta);
 
         if (! $data) {
             return back()->with('error', 'Cliente no encontrado.');
@@ -70,9 +75,14 @@ class ReporteMensualController extends Controller
         }
 
         $entrega = $this->entregaActiva($clienteId, $mes);
+        if ($entrega && ($request->has('fecha_desde') || $request->has('fecha_hasta'))) {
+            [$requestedStart, $requestedEnd] = $this->rango($request, $mes);
+            if ($requestedStart !== $entrega->fecha_desde->toDateString() || $requestedEnd !== $entrega->fecha_hasta->toDateString()) throw ValidationException::withMessages(['fecha_desde' => 'El reporte entregado tiene otro rango; reábrelo antes de modificarlo.']);
+        }
         if ($entrega) return Pdf::loadHTML($entrega->html_snapshot)->stream('reporte_mensual_'.$mes.'.pdf');
 
-        $data = $this->buildReportData($reportes, $clientes, $clienteId, $mes);
+        [$desde, $hasta] = $this->rango($request, $mes);
+        $data = $this->buildReportData($reportes, $clientes, $clienteId, $mes, $desde, $hasta);
 
         if (! $data) {
             return back()->with('error', 'Cliente no encontrado.');
@@ -100,12 +110,17 @@ class ReporteMensualController extends Controller
         if (! $this->parametrosValidos($clienteId, $mes)) {
             return back()->with('error', 'Selecciona un cliente y mes válidos.');
         }
-        $data = $this->buildReportData($reportes, $clientes, $clienteId, $mes);
+        [$desde, $hasta] = $this->rango($request, $mes);
+        $data = $this->buildReportData($reportes, $clientes, $clienteId, $mes, $desde, $hasta);
         if (! $data) {
             return back()->with('error', 'Cliente no encontrado.');
         }
 
         $entrega = $this->entregaActiva($clienteId, $mes);
+        if ($entrega && ($request->has('fecha_desde') || $request->has('fecha_hasta'))) {
+            [$requestedStart, $requestedEnd] = $this->rango($request, $mes);
+            if ($requestedStart !== $entrega->fecha_desde->toDateString() || $requestedEnd !== $entrega->fecha_hasta->toDateString()) throw ValidationException::withMessages(['fecha_desde' => 'El reporte entregado tiene otro rango; reábrelo antes de modificarlo.']);
+        }
         if ($entrega) $data['reporteFinanciero']['movimientos'] = $entrega->movimientos()->with('propiedad')->get();
 
         $clienteNombre = Str::slug((string) $data['cliente']->nombre, '_') ?: 'cliente';
@@ -179,13 +194,17 @@ class ReporteMensualController extends Controller
     public function cerrar(Request $request, ReporteFinancieroService $reportes)
     {
         Gate::authorize('manage-records');
-        $data = $request->validate(['cliente_id' => 'required|integer|exists:clientes,pk_cliente', 'mes' => ['required', 'date_format:Y-m']]);
+        $data = $request->validate(['cliente_id' => 'required|integer|exists:clientes,pk_cliente', 'mes' => ['required', 'date_format:Y-m'], 'fecha_desde' => ['required', 'date_format:Y-m-d'], 'fecha_hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:fecha_desde']]);
         DB::transaction(function () use ($data, $request, $reportes) {
             $cliente = Cliente::whereKey($data['cliente_id'])->lockForUpdate()->firstOrFail();
-            if ($this->entregaActiva($cliente->pk_cliente, $data['mes'])) return;
+            $existente = $this->entregaActiva($cliente->pk_cliente, $data['mes']);
+            if ($existente) {
+                if ($existente->fecha_desde->toDateString() !== $data['fecha_desde'] || $existente->fecha_hasta->toDateString() !== $data['fecha_hasta']) throw ValidationException::withMessages(['fecha_desde' => 'El reporte entregado tiene otro rango; reábrelo antes de modificarlo.']);
+                return;
+            }
             // Serialize against edits/deletes of every existing movement used by the snapshot.
             Movimiento::where('cliente_id', $cliente->pk_cliente)->orderBy('id')->lockForUpdate()->get(['id']);
-            $viewData = $this->buildReportData($reportes, $this->clientesParaFiltro(), $cliente->pk_cliente, $data['mes']);
+            $viewData = $this->buildReportData($reportes, $this->clientesParaFiltro(), $cliente->pk_cliente, $data['mes'], $data['fecha_desde'], $data['fecha_hasta']);
             $shown = $viewData['reporteFinanciero']['movimientos']->concat($viewData['rentasAdelantadas'])->unique('id')->keyBy('id');
             $ids = $shown->keys()->values();
             // A row inserted after the first lock can still appear in the snapshot.
@@ -194,10 +213,9 @@ class ReporteMensualController extends Controller
             if ($locked->count() !== $shown->count() || $shown->contains(fn ($item, $id) => ! $locked->has($id) || $item->getRawOriginal() != $locked[$id]->getRawOriginal())) {
                 throw ValidationException::withMessages(['reporte' => 'Los movimientos cambiaron mientras se preparaba el reporte. Revísalo y vuelve a intentar.']);
             }
-            $date = Carbon::createFromFormat('!Y-m', $data['mes']);
-            $entrega = ReporteEntrega::create(['cliente_id' => $cliente->pk_cliente, 'mes_referencia' => $data['mes'], 'fecha_desde' => $date->copy()->startOfMonth(), 'fecha_hasta' => $date->copy()->endOfMonth(), 'cerrado_por' => $request->user()->id, 'cerrado_at' => now(), 'saldo_disponible_cierre' => $viewData['reporteFinanciero']['saldo_disponible_para_pago'], 'atribucion_snapshot' => \Illuminate\Support\Arr::only($viewData['reporteFinanciero']['periodo'], ['saldo_anterior_atribuido', 'resultado_generado', 'pagos_anticipados_incluidos_anterior']), 'saldo_pagos_snapshot' => app(\App\Services\PagoClientePeriodoService::class)->snapshotPagos($cliente->pk_cliente, $date->copy()->endOfMonth()->toDateString()), 'html_snapshot' => view('reportes.mensual_pdf', $viewData)->render()]);
+            $entrega = ReporteEntrega::create(['cliente_id' => $cliente->pk_cliente, 'mes_referencia' => $data['mes'], 'fecha_desde' => $data['fecha_desde'], 'fecha_hasta' => $data['fecha_hasta'], 'cerrado_por' => $request->user()->id, 'cerrado_at' => now(), 'saldo_disponible_cierre' => $viewData['reporteFinanciero']['saldo_disponible_para_pago'], 'atribucion_snapshot' => \Illuminate\Support\Arr::only($viewData['reporteFinanciero']['periodo'], ['saldo_anterior_atribuido', 'resultado_generado', 'pagos_anticipados_incluidos_anterior']), 'saldo_pagos_snapshot' => app(\App\Services\PagoClientePeriodoService::class)->snapshotPagos($cliente->pk_cliente, $data['fecha_hasta']), 'html_snapshot' => view('reportes.mensual_pdf', $viewData)->render()]);
             foreach ($ids as $id) DB::table('reporte_entrega_movimientos')->insert(['reporte_entrega_id' => $entrega->id, 'movimiento_id' => $id, 'movimiento_id_original' => $id]);
-            ActivityLog::create(['user_id' => $request->user()->id, 'action' => 'report_delivered', 'model_type' => ReporteEntrega::class, 'model_id' => $entrega->id, 'module' => 'Reporte', 'new_values' => ['cliente_id' => $cliente->pk_cliente, 'mes' => $data['mes'], 'movimiento_ids' => $ids->all()]]);
+            ActivityLog::create(['user_id' => $request->user()->id, 'action' => 'report_delivered', 'model_type' => ReporteEntrega::class, 'model_id' => $entrega->id, 'module' => 'Reporte', 'new_values' => ['cliente_id' => $cliente->pk_cliente, 'mes' => $data['mes'], 'fecha_desde' => $data['fecha_desde'], 'fecha_hasta' => $data['fecha_hasta'], 'movimiento_ids' => $ids->all()]]);
         }, 3);
         return redirect()->route('reportes.mensual', $data)->with('success', 'Reporte cerrado / entregado.');
     }
@@ -213,7 +231,7 @@ class ReporteMensualController extends Controller
             $entrega->update(['reabierto_at' => now(), 'reabierto_por' => $request->user()->id]);
             ActivityLog::create(['user_id' => $request->user()->id, 'action' => 'report_reopened', 'model_type' => ReporteEntrega::class, 'model_id' => $entrega->id, 'module' => 'Reporte', 'old_values' => ['status' => 'delivered'], 'new_values' => ['status' => 'reopened']]);
         }, 3);
-        return redirect()->route('reportes.mensual', ['cliente_id' => $entrega->cliente_id, 'mes' => $entrega->mes_referencia])->with('success', 'Reporte reabierto.');
+        return redirect()->route('reportes.mensual', ['cliente_id' => $entrega->cliente_id, 'mes' => $entrega->mes_referencia, 'fecha_desde' => $entrega->fecha_desde->toDateString(), 'fecha_hasta' => $entrega->fecha_hasta->toDateString()])->with('success', 'Reporte reabierto.');
     }
 
     private function entregaActiva(int $clienteId, string $mes): ?ReporteEntrega
@@ -221,7 +239,7 @@ class ReporteMensualController extends Controller
         return ReporteEntrega::where('cliente_id', $clienteId)->where('mes_referencia', $mes)->whereNull('reabierto_at')->latest('id')->first();
     }
 
-    private function buildReportData(ReporteFinancieroService $reportes, Collection $clientes, int $clienteId, string $mes): ?array
+    private function buildReportData(ReporteFinancieroService $reportes, Collection $clientes, int $clienteId, string $mes, string $desde, string $hasta): ?array
     {
         $cliente = Cliente::where('pk_cliente', $clienteId)->first();
 
@@ -229,9 +247,9 @@ class ReporteMensualController extends Controller
             return null;
         }
 
-        $start = Carbon::createFromFormat('Y-m', $mes)->startOfMonth();
-        $end = Carbon::createFromFormat('Y-m', $mes)->endOfMonth();
-        $reporteFinanciero = $reportes->generarPorCliente($clienteId, $start, $end);
+        $start = Carbon::parse($desde)->startOfDay();
+        $end = Carbon::parse($hasta)->endOfDay();
+        $reporteFinanciero = $reportes->generarPorCliente($clienteId, $start, $end, ['mes_referencia' => $mes]);
         $movimientos = $reporteFinanciero['movimientos'];
         $rentasRecabadas = $movimientos->where('concepto', 'renta')->values();
         $rentasAdelantadas = $this->rentasAdelantadas($clienteId, $start, $end);
@@ -249,6 +267,8 @@ class ReporteMensualController extends Controller
             'cliente' => $cliente,
             'clienteId' => $clienteId,
             'mes' => $mes,
+            'fechaDesde' => $desde,
+            'fechaHasta' => $hasta,
             'reporteFinanciero' => $reporteFinanciero,
             'rentasRecabadas' => $rentasRecabadas,
             'rentasAdelantadas' => $rentasAdelantadas,
@@ -383,8 +403,18 @@ class ReporteMensualController extends Controller
         return Cliente::orderBy('nombre')->get(['pk_cliente as id', 'nombre']);
     }
 
+    private function rango(Request $request, string $mes): array
+    {
+        if (! $request->has('fecha_desde') && ! $request->has('fecha_hasta')) {
+            $month = Carbon::createFromFormat('!Y-m', $mes);
+            return [$month->copy()->startOfMonth()->toDateString(), $month->copy()->endOfMonth()->toDateString()];
+        }
+        $data = $request->validate(['fecha_desde' => ['required', 'date_format:Y-m-d'], 'fecha_hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:fecha_desde']]);
+        return [$data['fecha_desde'], $data['fecha_hasta']];
+    }
+
     private function parametrosValidos(int $clienteId, string $mes): bool
     {
-        return $clienteId > 0 && preg_match('/^\d{4}\-\d{2}$/', $mes);
+        return $clienteId > 0 && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $mes);
     }
 }

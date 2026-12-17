@@ -22,7 +22,7 @@ class PagoClientePeriodoTest extends TestCase
         $cliente = $this->cliente();
         $this->movement($cliente, 'renta', '2026-10-05', '12030');
         $this->actingAs($admin)->get(route('movimientos.create'))->assertOk()->assertSee('Periodo que liquida el pago');
-        $this->actingAs($admin)->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-10'])->assertRedirect();
+        $this->actingAs($admin)->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-10', 'fecha_desde' => '2026-10-01', 'fecha_hasta' => '2026-10-31'])->assertRedirect();
         $report = ReporteEntrega::sole();
         $this->assertEquals(12030, $report->saldo_disponible_cierre);
         $this->movement($cliente, 'renta', '2026-11-05', '15645');
@@ -63,12 +63,12 @@ class PagoClientePeriodoTest extends TestCase
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
         $cliente = $this->cliente();
         $this->movement($cliente, 'renta', '2026-10-05', '12030');
-        $this->actingAs($admin)->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-10']);
+        $this->actingAs($admin)->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-10', 'fecha_desde' => '2026-10-01', 'fecha_hasta' => '2026-10-31']);
         $october = ReporteEntrega::where('mes_referencia', '2026-10')->sole();
         $this->movement($cliente, 'renta', '2026-11-05', '15645');
         $this->movement($cliente, 'gasto', '2026-11-08', '1050');
         $this->movement($cliente, 'iguala', '2026-11-08', '1564.50');
-        $this->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-11']);
+        $this->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-11', 'fecha_desde' => '2026-11-01', 'fecha_hasta' => '2026-11-30']);
         $november = ReporteEntrega::where('mes_referencia', '2026-11')->sole();
         $octoberPayment = $this->payment($cliente, '12030'); $octoberPayment['fecha'] = '2026-12-05';
         $this->post(route('movimientos.store'), $octoberPayment + ['periodo_pago_modo' => 'reporte', 'reporte_entrega_id' => $october->id])->assertSessionHasNoErrors();
@@ -114,14 +114,14 @@ class PagoClientePeriodoTest extends TestCase
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
         $cliente = $this->cliente();
         $this->movement($cliente, 'renta', '2026-10-05', '12030');
-        $this->actingAs($admin)->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-10']);
+        $this->actingAs($admin)->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-10', 'fecha_desde' => '2026-10-01', 'fecha_hasta' => '2026-10-31']);
         $october = ReporteEntrega::where('mes_referencia', '2026-10')->sole();
         $this->movement($cliente, 'renta', '2026-11-05', '15645');
         $this->movement($cliente, 'gasto', '2026-11-08', '1050');
         $this->movement($cliente, 'iguala', '2026-11-08', '1564.50');
         $this->post(route('movimientos.store'), $this->payment($cliente, '12030') + ['periodo_pago_modo' => 'reporte', 'reporte_entrega_id' => $october->id])->assertSessionHasNoErrors();
         $paidOctober = Movimiento::where('concepto', 'pago_cliente')->sole();
-        $this->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-11']);
+        $this->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-11', 'fecha_desde' => '2026-11-01', 'fecha_hasta' => '2026-11-30']);
         $november = ReporteEntrega::where('mes_referencia', '2026-11')->sole();
         $this->assertEquals(13030.50, $november->saldo_disponible_cierre);
         $novPay = $this->payment($cliente, '13030.50'); $novPay['fecha'] = '2026-12-06';
@@ -148,7 +148,7 @@ class PagoClientePeriodoTest extends TestCase
         $this->assertEquals(500, $result['periodo']['pagos_sin_asignar']);
         $this->assertEquals(1000, $result['periodo']['total_pagar_periodo']);
         $this->assertEquals(500, $result['saldo_final']);
-        $this->post(route('reportes.mensual.cerrar'), ['cliente_id' => $other->pk_cliente, 'mes' => '2026-10']);
+        $this->post(route('reportes.mensual.cerrar'), ['cliente_id' => $other->pk_cliente, 'mes' => '2026-10', 'fecha_desde' => '2026-10-01', 'fecha_hasta' => '2026-10-31']);
         $report = ReporteEntrega::sole();
         $this->post(route('movimientos.store'), $this->payment($cliente, '100') + ['periodo_pago_modo' => 'reporte', 'reporte_entrega_id' => $report->id])->assertSessionHasErrors('reporte_entrega_id');
         $this->assertDatabaseCount('pago_cliente_periodos', 0);
@@ -158,7 +158,7 @@ class PagoClientePeriodoTest extends TestCase
     {
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
         $cliente = $this->cliente();
-        $this->actingAs($admin)->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-10']);
+        $this->actingAs($admin)->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-10', 'fecha_desde' => '2026-10-01', 'fecha_hasta' => '2026-10-31']);
         $report = ReporteEntrega::sole();
         $report->update(['saldo_disponible_cierre' => null]);
         $data = $this->payment($cliente, '500') + ['periodo_pago_modo' => 'reporte', 'reporte_entrega_id' => $report->id];
