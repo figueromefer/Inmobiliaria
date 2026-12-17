@@ -6,6 +6,8 @@
   </x-slot>
 
   <div class="max-w-7xl mx-auto p-4 bg-white mt-6">
+    @if(session('success'))<p role="status">{{ session('success') }}</p>@endif
+    @if(isset($errors) && $errors->any())<div role="alert" style="color:#991b1b">{{ $errors->first() }}</div>@endif
     {{-- Filtro --}}
     <form method="GET" action="{{ route('reportes.mensual') }}" class="mb-6 grid gap-4 sm:grid-cols-4">
       <div class="sm:col-span-2">
@@ -27,6 +29,12 @@
     </form>
 
     @if ($clienteId && $mes)
+      @can('manage-records')
+        <form method="POST" action="{{ route('reportes.mensual.cerrar') }}" onsubmit="return confirm('¿Marcar reporte como entregado? Los movimientos incluidos quedarán bloqueados para edición y eliminación.');" class="mb-4">
+          @csrf <input type="hidden" name="cliente_id" value="{{ $clienteId }}"><input type="hidden" name="mes" value="{{ $mes }}">
+          <button type="submit" style="background:#1f2937;color:white;padding:10px 16px;border-radius:6px;font-weight:600">Marcar reporte como entregado</button>
+        </form>
+      @endcan
       <div class="mb-6 flex justify-end">
         <a href="{{ route('reportes.mensual.pdf', ['cliente_id' => $clienteId, 'mes' => $mes]) }}" target="_blank" rel="noopener noreferrer" class="rounded bg-gray-800 px-4 py-2 font-semibold text-white hover:bg-gray-700">
           Exportar PDF

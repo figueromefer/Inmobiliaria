@@ -34,6 +34,7 @@ class CashRentBalanceRepairService
         return DB::transaction(function () use ($user, $ipAddress, $userAgent) {
             $movimientos = $this->candidates()->lockForUpdate()->get(['id']);
             foreach ($movimientos as $movimiento) {
+                app(MovimientoCierreService::class)->assertEditable($movimiento);
                 DB::table('movimientos')->where('id', $movimiento->id)->update(['afecta_saldo_cliente' => true]);
                 ActivityLog::create(['user_id' => $user->id, 'action' => 'movement_cash_rent_balance_repair', 'model_type' => Movimiento::class, 'model_id' => $movimiento->id, 'module' => 'Movimiento', 'old_values' => ['afecta_saldo_cliente' => false], 'new_values' => ['afecta_saldo_cliente' => true, 'reason' => 'Corrección histórica de rentas en efectivo según regla de saldo del cliente.'], 'ip_address' => $ipAddress, 'user_agent' => $userAgent]);
             }

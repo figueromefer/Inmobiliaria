@@ -21,6 +21,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use App\Services\AutomaticContractChargeService;
 use App\Services\MovementBalanceImpactService;
+use App\Services\MovimientoCierreService;
 
 class MovimientoController extends Controller
 {
@@ -73,6 +74,7 @@ class MovimientoController extends Controller
     {
         Gate::authorize('manage-records');
 
+        if (app(MovimientoCierreService::class)->bloqueado($movimiento->id)) return back()->with('error', 'El movimiento pertenece a un reporte entregado.');
         $movimiento->loadMissing(['cliente', 'propiedad', 'inquilino']);
 
         return view('movimientos.create', array_merge(
@@ -160,6 +162,8 @@ class MovimientoController extends Controller
 
         try {
             $chargeWarning = DB::transaction(function () use ($movimiento, $data, $charges) {
+                $movimiento = Movimiento::whereKey($movimiento->id)->lockForUpdate()->firstOrFail();
+                app(MovimientoCierreService::class)->assertEditable($movimiento);
                 $movimiento->update($data);
                 return $charges->reconcileMonthlyCommission($movimiento->fresh());
             });
@@ -189,15 +193,19 @@ class MovimientoController extends Controller
         $folio = $movimiento->folio ?: Movimiento::formatFolio($movimiento->id);
         $comprobante = $this->comprobanteData($movimiento);
 
-        if ($comprobante && ! $this->deleteComprobante($comprobante, 'No se pudo eliminar el comprobante del movimiento.')) {
-            return redirect()->route('movimientos.index')
-                ->with('error', "No se eliminó el movimiento {$folio} porque no se pudo eliminar su comprobante.");
-        }
-
-        DB::transaction(function () use ($movimiento, $charges) {
+        $deleted = DB::transaction(function () use ($movimiento, $charges, $comprobante) {
+            $movimiento = Movimiento::whereKey($movimiento->id)->lockForUpdate()->firstOrFail();
+            app(MovimientoCierreService::class)->assertEditable($movimiento);
+            $linked = Movimiento::where('source_movimiento_id', $movimiento->id)->where('auto_generated', true)->lockForUpdate()->get();
+            foreach ($linked as $charge) app(MovimientoCierreService::class)->assertEditable($charge);
+            if ($comprobante && ! $this->deleteComprobante($comprobante, 'No se pudo eliminar el comprobante del movimiento.')) return false;
             $charges->removeOrCancelForSource($movimiento);
             $movimiento->delete();
+            return true;
         });
+        if (! $deleted) {
+            return redirect()->route('movimientos.index')->with('error', "No se eliminó el movimiento {$folio} porque no se pudo eliminar su comprobante.");
+        }
 
         return redirect()->route('movimientos.index')
             ->with('ok', "Movimiento {$folio} eliminado correctamente.");

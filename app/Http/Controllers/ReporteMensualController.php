@@ -6,6 +6,11 @@ use App\Models\Cliente;
 use App\Models\Contrato;
 use App\Models\Movimiento;
 use App\Models\Propiedad;
+use App\Models\ReporteEntrega;
+use App\Models\ActivityLog;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use App\Services\ReporteFinancieroService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -27,6 +32,8 @@ class ReporteMensualController extends Controller
             return view('reportes.mensual', $this->emptyViewData($clientes, $clienteId, $mes));
         }
 
+        $entrega = $this->entregaActiva($clienteId, $mes);
+        if ($entrega) return view('reportes.entregado', compact('clientes', 'clienteId', 'mes', 'entrega'));
         $data = $this->buildReportData($reportes, $clientes, $clienteId, $mes);
 
         if (! $data) {
@@ -45,6 +52,9 @@ class ReporteMensualController extends Controller
         if (! $this->parametrosValidos($clienteId, $mes)) {
             return view('reportes.mensual', $this->emptyViewData($clientes, $clienteId, $mes));
         }
+
+        $entrega = $this->entregaActiva($clienteId, $mes);
+        if ($entrega) return Pdf::loadHTML($entrega->html_snapshot)->stream('reporte_mensual_'.$mes.'.pdf');
 
         $data = $this->buildReportData($reportes, $clientes, $clienteId, $mes);
 
@@ -79,6 +89,9 @@ class ReporteMensualController extends Controller
             return back()->with('error', 'Cliente no encontrado.');
         }
 
+        $entrega = $this->entregaActiva($clienteId, $mes);
+        if ($entrega) $data['reporteFinanciero']['movimientos'] = $entrega->movimientos()->with('propiedad')->get();
+
         $clienteNombre = Str::slug((string) $data['cliente']->nombre, '_') ?: 'cliente';
         $zipPath = tempnam(sys_get_temp_dir(), 'reporte_anexos_');
         $zip = new \ZipArchive();
@@ -87,7 +100,7 @@ class ReporteMensualController extends Controller
         }
 
         $pdfName = "reporte_mensual_{$clienteNombre}_{$mes}.pdf";
-        $zip->addFromString($pdfName, Pdf::loadView('reportes.mensual_pdf', $data)->output());
+        $zip->addFromString($pdfName, $entrega ? Pdf::loadHTML($entrega->html_snapshot)->output() : Pdf::loadView('reportes.mensual_pdf', $data)->output());
         $index = ["Folio\tFecha\tConcepto\tImporte\tNombre original\tRuta ZIP\tIncidencia"];
         $temporaryFiles = [];
         $usedNames = [];
@@ -145,6 +158,49 @@ class ReporteMensualController extends Controller
 
         return response()->download($zipPath, "reporte_mensual_anexos_{$clienteNombre}_{$mes}.zip", ['Content-Type' => 'application/zip'])
             ->deleteFileAfterSend(true);
+    }
+
+    public function cerrar(Request $request, ReporteFinancieroService $reportes)
+    {
+        Gate::authorize('manage-records');
+        $data = $request->validate(['cliente_id' => 'required|integer|exists:clientes,pk_cliente', 'mes' => ['required', 'date_format:Y-m']]);
+        DB::transaction(function () use ($data, $request, $reportes) {
+            $cliente = Cliente::whereKey($data['cliente_id'])->lockForUpdate()->firstOrFail();
+            if ($this->entregaActiva($cliente->pk_cliente, $data['mes'])) return;
+            // Serialize against edits/deletes of every existing movement used by the snapshot.
+            Movimiento::where('cliente_id', $cliente->pk_cliente)->orderBy('id')->lockForUpdate()->get(['id']);
+            $viewData = $this->buildReportData($reportes, $this->clientesParaFiltro(), $cliente->pk_cliente, $data['mes']);
+            $shown = $viewData['reporteFinanciero']['movimientos']->concat($viewData['rentasAdelantadas'])->unique('id')->keyBy('id');
+            $ids = $shown->keys()->values();
+            // A row inserted after the first lock can still appear in the snapshot.
+            // Lock it too and refuse a snapshot that changed while it was rendered.
+            $locked = Movimiento::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            if ($locked->count() !== $shown->count() || $shown->contains(fn ($item, $id) => ! $locked->has($id) || $item->getRawOriginal() != $locked[$id]->getRawOriginal())) {
+                throw ValidationException::withMessages(['reporte' => 'Los movimientos cambiaron mientras se preparaba el reporte. Revísalo y vuelve a intentar.']);
+            }
+            $date = Carbon::createFromFormat('!Y-m', $data['mes']);
+            $entrega = ReporteEntrega::create(['cliente_id' => $cliente->pk_cliente, 'mes_referencia' => $data['mes'], 'fecha_desde' => $date->copy()->startOfMonth(), 'fecha_hasta' => $date->copy()->endOfMonth(), 'cerrado_por' => $request->user()->id, 'cerrado_at' => now(), 'html_snapshot' => view('reportes.mensual_pdf', $viewData)->render()]);
+            foreach ($ids as $id) DB::table('reporte_entrega_movimientos')->insert(['reporte_entrega_id' => $entrega->id, 'movimiento_id' => $id, 'movimiento_id_original' => $id]);
+            ActivityLog::create(['user_id' => $request->user()->id, 'action' => 'report_delivered', 'model_type' => ReporteEntrega::class, 'model_id' => $entrega->id, 'module' => 'Reporte', 'new_values' => ['cliente_id' => $cliente->pk_cliente, 'mes' => $data['mes'], 'movimiento_ids' => $ids->all()]]);
+        }, 3);
+        return redirect()->route('reportes.mensual', $data)->with('success', 'Reporte cerrado / entregado.');
+    }
+
+    public function reabrir(Request $request, ReporteEntrega $entrega)
+    {
+        abort_unless($request->user()?->isAdmin(), 403);
+        DB::transaction(function () use ($entrega, $request) {
+            $entrega = ReporteEntrega::whereKey($entrega->id)->lockForUpdate()->firstOrFail();
+            if ($entrega->reabierto_at) return;
+            $entrega->update(['reabierto_at' => now(), 'reabierto_por' => $request->user()->id]);
+            ActivityLog::create(['user_id' => $request->user()->id, 'action' => 'report_reopened', 'model_type' => ReporteEntrega::class, 'model_id' => $entrega->id, 'module' => 'Reporte', 'old_values' => ['status' => 'delivered'], 'new_values' => ['status' => 'reopened']]);
+        }, 3);
+        return redirect()->route('reportes.mensual', ['cliente_id' => $entrega->cliente_id, 'mes' => $entrega->mes_referencia])->with('success', 'Reporte reabierto.');
+    }
+
+    private function entregaActiva(int $clienteId, string $mes): ?ReporteEntrega
+    {
+        return ReporteEntrega::where('cliente_id', $clienteId)->where('mes_referencia', $mes)->whereNull('reabierto_at')->latest('id')->first();
     }
 
     private function buildReportData(ReporteFinancieroService $reportes, Collection $clientes, int $clienteId, string $mes): ?array

@@ -60,6 +60,7 @@ class AutomaticContractChargeService
                 return 'Renta registrada, pero no se generó la iguala porque ya existe un movimiento manual ligado a esa renta.';
             }
 
+            if ($existingCharge) app(MovimientoCierreService::class)->assertEditable($existingCharge);
             Movimiento::updateOrCreate(['source_movimiento_id' => $renta->id], [
                 'cliente_id' => $renta->cliente_id, 'propiedad_id' => $renta->propiedad_id, 'inquilino_id' => $renta->inquilino_id,
                 'asignado_a_tipo' => $renta->asignado_a_tipo, 'contrato_id' => $contract->id, 'concepto' => 'iguala',
@@ -78,7 +79,14 @@ class AutomaticContractChargeService
     {
         return Propiedad::query()->find($propertyId)?->alias ?: 'la propiedad seleccionada';
     }
-    public function removeOrCancelForSource(Movimiento $renta): void { Movimiento::where('source_movimiento_id', $renta->id)->where('auto_generated', true)->delete(); }
+    public function removeOrCancelForSource(Movimiento $renta): void
+    {
+        $charges = Movimiento::where('source_movimiento_id', $renta->id)->where('auto_generated', true)->lockForUpdate()->get();
+        foreach ($charges as $charge) {
+            app(MovimientoCierreService::class)->assertEditable($charge);
+            $charge->delete();
+        }
+    }
     public function syncApprovalFromSource(Movimiento $renta): void { $this->reconcileMonthlyCommission($renta); }
     public function ensureInitialCommission(Contrato $contract): void
     {
