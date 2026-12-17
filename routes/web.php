@@ -242,6 +242,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/movimientos/{movimiento}/recibo', [MovimientoController::class, 'recibo'])->name('movimientos.recibo');
 
     Route::get('/reportes/mensual', [ReporteMensualController::class, 'index'])->name('reportes.mensual');
+    Route::post('/reportes/mensual/cerrar', [ReporteMensualController::class, 'cerrar'])->name('reportes.mensual.cerrar');
+    Route::post('/reportes/mensual/{entrega}/reabrir', [ReporteMensualController::class, 'reabrir'])->name('reportes.mensual.reabrir');
     Route::get('/reportes/mensual/pdf', [ReporteMensualController::class, 'pdf'])->name('reportes.mensual.pdf');
     Route::get('/reportes/mensual/anexos', [ReporteMensualController::class, 'anexos'])->name('reportes.mensual.anexos');
     Route::get('/reportes/ganancias-clientes', [ReporteGananciasClientesController::class, 'index'])->name('reportes.ganancias-clientes');
