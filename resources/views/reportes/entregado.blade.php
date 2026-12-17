@@ -18,7 +18,7 @@
           <p>Liquidación: {{ ucfirst($liquidacion['estado']) }} · Saldo de referencia ${{ number_format($liquidacion['saldo'], 2) }} · Pagado ${{ number_format($liquidacion['pagado'], 2) }} · Pendiente ${{ number_format($liquidacion['pendiente'], 2) }} · Excedente ${{ number_format($liquidacion['excedente'], 2) }}. Solo incluye pagos asignados, aprobados y liquidados.</p>@endif
         @endif
         @if(isset($errors) && $errors->any())<p role="alert">{{ $errors->first() }}</p>@endif
-        <p>Mes: {{ $mes }} · Entregado: {{ $entrega->cerrado_at->format('d/m/Y H:i') }}</p>
+        <p>Mes de referencia: {{ $mes }} · Periodo de movimientos: {{ $entrega->fecha_desde->format('d/m/Y') }} a {{ $entrega->fecha_hasta->format('d/m/Y') }} · Entregado el {{ $entrega->cerrado_at->format('d/m/Y H:i') }}</p>
         <a href="{{ route('reportes.mensual.pdf', ['cliente_id' => $clienteId, 'mes' => $mes]) }}" target="_blank" style="color:#1d4ed8;text-decoration:underline">Exportar PDF</a>
         <a href="{{ route('reportes.mensual.anexos', ['cliente_id' => $clienteId, 'mes' => $mes]) }}" style="color:#1d4ed8;text-decoration:underline">Descargar reporte con anexos</a>
         @if(auth()->user()->isAdmin())

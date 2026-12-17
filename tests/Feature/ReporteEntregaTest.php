@@ -20,7 +20,7 @@ class ReporteEntregaTest extends TestCase
         $cliente = Cliente::create(['nombre' => 'Cliente reporte', 'rfc' => '', 'domicilio' => '']);
         $included = $this->movement($cliente, '2026-11-05', '1000');
         $excluded = $this->movement($cliente, '2026-12-05', '500');
-        $params = ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-11'];
+        $params = ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-11', 'fecha_desde' => '2026-11-01', 'fecha_hasta' => '2026-11-30'];
         $this->actingAs($agent)->get(route('reportes.mensual', $params))->assertSee('Marcar reporte como entregado')->assertSee('quedarán bloqueados');
         $this->post(route('reportes.mensual.cerrar'), $params)->assertRedirect();
         $entrega = ReporteEntrega::sole();
@@ -54,10 +54,10 @@ class ReporteEntregaTest extends TestCase
         $cliente = Cliente::create(['nombre' => 'Cliente renta', 'rfc' => '', 'domicilio' => '']);
         $rent = $this->movement($cliente, '2026-12-05', '500');
         $rent->forceFill(['concepto' => 'renta', 'created_at' => '2026-11-20 10:00:00'])->save();
-        $this->actingAs($admin)->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-11'])->assertRedirect();
+        $this->actingAs($admin)->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-11', 'fecha_desde' => '2026-11-01', 'fecha_hasta' => '2026-11-30'])->assertRedirect();
         $nov = ReporteEntrega::where('mes_referencia', '2026-11')->sole();
         $this->assertContains($rent->id, $nov->movimientos->modelKeys());
-        $this->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-12'])->assertRedirect();
+        $this->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-12', 'fecha_desde' => '2026-12-01', 'fecha_hasta' => '2026-12-31'])->assertRedirect();
         $dec = ReporteEntrega::where('mes_referencia', '2026-12')->sole();
         $this->assertContains($rent->id, $dec->movimientos->modelKeys());
         $this->post(route('reportes.mensual.reabrir', $nov))->assertRedirect();
@@ -74,7 +74,7 @@ class ReporteEntregaTest extends TestCase
         $rent->update(['concepto' => 'renta']);
         $charge = $this->movement($cliente, '2026-11-05', '100');
         $charge->update(['concepto' => 'iguala', 'source_movimiento_id' => $rent->id, 'auto_generated' => true]);
-        $this->actingAs($admin)->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-11'])->assertRedirect();
+        $this->actingAs($admin)->post(route('reportes.mensual.cerrar'), ['cliente_id' => $cliente->pk_cliente, 'mes' => '2026-11', 'fecha_desde' => '2026-11-01', 'fecha_hasta' => '2026-11-30'])->assertRedirect();
         try {
             \Illuminate\Support\Facades\DB::transaction(fn () => app(\App\Services\AutomaticContractChargeService::class)->removeOrCancelForSource($rent));
             $this->fail('Una iguala incluida no debe eliminarse.');

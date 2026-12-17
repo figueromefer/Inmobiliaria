@@ -20,26 +20,29 @@
         </select>
       </div>
       <div>
-        <label class="block text-sm font-medium">Mes</label>
-        <input type="month" name="mes" value="{{ $mes }}" class="mt-1 w-full border rounded px-3 py-2" required>
+        <label class="block text-sm font-medium">Mes de referencia</label>
+        <input id="mes-reporte" type="month" name="mes" value="{{ $mes }}" class="mt-1 w-full border rounded px-3 py-2" required>
       </div>
+      <div><label class="block text-sm font-medium" for="fecha-desde">Periodo de movimientos: desde</label><input id="fecha-desde" type="date" name="fecha_desde" value="{{ $fechaDesde ?? request('fecha_desde') }}" class="mt-1 w-full border rounded px-3 py-2" required></div>
+      <div><label class="block text-sm font-medium" for="fecha-hasta">Periodo de movimientos: hasta</label><input id="fecha-hasta" type="date" name="fecha_hasta" value="{{ $fechaHasta ?? request('fecha_hasta') }}" class="mt-1 w-full border rounded px-3 py-2" required></div>
       <div class="self-end">
         <button class="border rounded px-4 py-2">Generar</button>
       </div>
     </form>
 
     @if ($clienteId && $mes)
+      <p>Mes de referencia: {{ $mes }} · Periodo de movimientos: {{ $fechaDesde ?? '' }} a {{ $fechaHasta ?? '' }}</p>
       @can('manage-records')
         <form method="POST" action="{{ route('reportes.mensual.cerrar') }}" onsubmit="return confirm('¿Marcar reporte como entregado? Los movimientos incluidos quedarán bloqueados para edición y eliminación.');" class="mb-4">
-          @csrf <input type="hidden" name="cliente_id" value="{{ $clienteId }}"><input type="hidden" name="mes" value="{{ $mes }}">
+          @csrf <input type="hidden" name="cliente_id" value="{{ $clienteId }}"><input type="hidden" name="mes" value="{{ $mes }}"><input type="hidden" name="fecha_desde" value="{{ $fechaDesde ?? '' }}"><input type="hidden" name="fecha_hasta" value="{{ $fechaHasta ?? '' }}">
           <button type="submit" style="background:#1f2937;color:white;padding:10px 16px;border-radius:6px;font-weight:600">Marcar reporte como entregado</button>
         </form>
       @endcan
       <div class="mb-6 flex justify-end">
-        <a href="{{ route('reportes.mensual.pdf', ['cliente_id' => $clienteId, 'mes' => $mes]) }}" target="_blank" rel="noopener noreferrer" class="rounded bg-gray-800 px-4 py-2 font-semibold text-white hover:bg-gray-700">
+        <a href="{{ route('reportes.mensual.pdf', ['cliente_id' => $clienteId, 'mes' => $mes, 'fecha_desde' => $fechaDesde ?? null, 'fecha_hasta' => $fechaHasta ?? null]) }}" target="_blank" rel="noopener noreferrer" class="rounded bg-gray-800 px-4 py-2 font-semibold text-white hover:bg-gray-700">
           Exportar PDF
         </a>
-        <a data-anexos-download href="{{ route('reportes.mensual.anexos', ['cliente_id' => $clienteId, 'mes' => $mes]) }}" class="ml-2 rounded bg-gray-800 px-4 py-2 font-semibold text-white hover:bg-gray-700">
+        <a data-anexos-download href="{{ route('reportes.mensual.anexos', ['cliente_id' => $clienteId, 'mes' => $mes, 'fecha_desde' => $fechaDesde ?? null, 'fecha_hasta' => $fechaHasta ?? null]) }}" class="ml-2 rounded bg-gray-800 px-4 py-2 font-semibold text-white hover:bg-gray-700">
           Descargar reporte con anexos (.zip)
         </a>
       </div>
@@ -320,6 +323,13 @@
     @endif
   </div>
 <script>
+  document.getElementById('mes-reporte')?.addEventListener('change', function () {
+    const desde = document.getElementById('fecha-desde'), hasta = document.getElementById('fecha-hasta');
+    if (!this.value || desde.value || hasta.value) return;
+    const [year, month] = this.value.split('-').map(Number);
+    desde.value = `${this.value}-01`;
+    hasta.value = `${this.value}-${String(new Date(year, month, 0).getDate()).padStart(2, '0')}`;
+  });
   document.querySelector('[data-anexos-download]')?.addEventListener('click', function (event) {
     if (this.getAttribute('aria-disabled') === 'true') { event.preventDefault(); return; }
     const link = this, label = link.textContent;

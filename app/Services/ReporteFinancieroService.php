@@ -90,7 +90,8 @@ class ReporteFinancieroService
 
         $movimientos = (clone $baseQuery)
             ->with(['cliente', 'propiedad', 'inquilino', 'periodoPago'])
-            ->whereBetween('fecha', [$inicio->toDateString(), $fin->toDateString()])
+            ->whereDate('fecha', '>=', $inicio->toDateString())
+            ->whereDate('fecha', '<=', $fin->toDateString())
             ->orderBy('fecha')
             ->orderBy('id')
             ->get();
@@ -110,7 +111,7 @@ class ReporteFinancieroService
         $saldoContable = $saldoAnteriorContable + $periodo['saldo_periodo_contable'];
         $saldoLiquidado = $saldoAnteriorLiquidado + $periodo['saldo_periodo_liquidado'];
         // The accounting balance remains date-based; attribution is explicit and can cross dates.
-        $referenceMonth = $inicio->format('Y-m');
+        $referenceMonth = $filters['mes_referencia'] ?? $inicio->format('Y-m');
         $attributedQuery = clone $baseQuery;
         $attributed = $attributedQuery->where('concepto', 'pago_cliente')->whereNotNull('pago_cliente_periodo_id')->with('periodoPago')->get();
         $attributed = $this->movimientosQueAfectanSaldo($attributed);
