@@ -66,7 +66,7 @@ class AutomaticContractChargeService
                 'asignado_a_tipo' => $renta->asignado_a_tipo, 'contrato_id' => $contract->id, 'concepto' => 'iguala',
                 'automation_type' => 'monthly_commission', 'auto_generated' => true, 'fecha' => $renta->fecha,
                 'importe' => round((float) $contract->calculateMonthlyCommission((float) $renta->importe), 2), 'forma_pago' => 'efectivo',
-                'notas' => 'Iguala automática de '.$renta->folio, 'afecta_saldo_cliente' => true,
+                'afecta_saldo_cliente' => true,
                 'approval_status' => $renta->approval_status, 'approved_by' => $renta->approved_by, 'approved_at' => $renta->approved_at,
                 'estado_pago' => $renta->estado_pago, 'fecha_liquidacion' => $renta->fecha_liquidacion,
             ]);

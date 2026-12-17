@@ -70,7 +70,7 @@
                 <td class="px-3 py-2">{{ $m->propiedad->alias ?? '—' }}</td>
                 <td class="px-3 py-2 text-right">${{ number_format((float) $m->importe, 2) }}</td>
                 <td class="px-3 py-2">{{ ucfirst($m->forma_pago) }}</td>
-                <td class="px-3 py-2">{{ $m->notas ?? '—' }}</td>
+                <td class="px-3 py-2">{{ $m->notas_visibles ?? '—' }}</td>
               </tr>
             @empty
               <tr><td colspan="{{ $mostrarFechaLiquidacion ? 6 : 5 }}" class="px-3 py-4 text-center text-gray-500">Sin datos</td></tr>
@@ -128,7 +128,7 @@
                 <td class="px-3 py-2">{{ ucfirst($m->concepto) }}</td>
                 <td class="px-3 py-2">{{ $m->propiedad->alias ?? '—' }}</td>
                 <td class="px-3 py-2 text-right">${{ number_format((float) $m->importe, 2) }}</td>
-                <td class="px-3 py-2">{{ $m->notas ?? '—' }}</td>
+                <td class="px-3 py-2">{{ $m->notas_visibles ?? '—' }}</td>
               </tr>
             @empty
               <tr><td colspan="5" class="px-3 py-4 text-center text-gray-500">Sin datos</td></tr>
@@ -174,7 +174,7 @@
             @forelse ($gastosCliente as $m)
               <tr class="border-b">
                 <td class="px-3 py-2">{{ optional($m->fecha)->format('Y-m-d') }}<br><small>Mes correspondiente: {{ $m->fecha ? ucfirst($m->fecha->copy()->locale('es')->translatedFormat('F Y')) : '—' }}</small></td>
-                <td class="px-3 py-2">{{ $m->notas ?? '—' }}</td>
+                <td class="px-3 py-2">{{ $m->notas_visibles ?? '—' }}</td>
                 <td class="px-3 py-2 text-right">${{ number_format((float) $m->importe, 2) }}</td>
               </tr>
             @empty
@@ -202,7 +202,7 @@
               <tr class="border-b">
                 <td class="px-3 py-2">{{ optional($m->fecha)->format('Y-m-d') }}<br><small>Mes correspondiente: {{ $m->fecha ? ucfirst($m->fecha->copy()->locale('es')->translatedFormat('F Y')) : '—' }}</small></td>
                 <td class="px-3 py-2">{{ $m->propiedad->alias ?? '—' }}</td>
-                <td class="px-3 py-2">{{ $m->notas ?? '—' }}</td>
+                <td class="px-3 py-2">{{ $m->notas_visibles ?? '—' }}</td>
                 <td class="px-3 py-2 text-right">${{ number_format((float) $m->importe, 2) }}</td>
               </tr>
             @empty
@@ -232,7 +232,7 @@
                 <td class="px-3 py-2">{{ optional($m->fecha)->format('Y-m-d') }}<br><small>Mes correspondiente: {{ $m->fecha ? ucfirst($m->fecha->copy()->locale('es')->translatedFormat('F Y')) : '—' }}</small></td>
                 <td class="px-3 py-2">{{ $m->folio ?? '—' }}</td>
                 <td class="px-3 py-2">{{ $m->propiedad->alias ?? '—' }}</td>
-                <td class="px-3 py-2">{{ $m->notas ?? '—' }}</td>
+                <td class="px-3 py-2">{{ $m->notas_visibles ?? '—' }}</td>
                 <td class="px-3 py-2 text-right">${{ number_format((float) $m->importe, 2) }}</td>
               </tr>
             @empty
@@ -261,7 +261,7 @@
                 <td class="px-3 py-2">{{ optional($m->fecha)->format('Y-m-d') }}<br><small>Periodo que liquida: {{ $m->periodoPago?->mes_referencia ?? 'Sin asignar' }}</small></td>
                 <td class="px-3 py-2 text-right">${{ number_format((float) $m->importe, 2) }}</td>
                 <td class="px-3 py-2">{{ ucfirst($m->forma_pago) }}</td>
-                <td class="px-3 py-2">{{ $m->notas ?? '—' }}</td>
+                <td class="px-3 py-2">{{ $m->notas_visibles ?? '—' }}</td>
             </tr>
             @empty
             <tr><td colspan="4" class="px-3 py-4 text-center text-gray-500">Sin datos</td></tr>
@@ -276,7 +276,7 @@
       <h3 class="text-lg font-semibold mb-2">Pagos cliente a DA</h3>
       <div class="overflow-x-auto bg-white border rounded mb-6">
         <table class="min-w-full text-sm"><thead class="bg-gray-50 border-b"><tr><th class="text-left px-3 py-2">Periodo / fecha a la que corresponde · Mes correspondiente</th><th class="text-left px-3 py-2">Propiedad</th><th class="text-right px-3 py-2">Importe</th><th class="text-left px-3 py-2">Forma</th><th class="text-left px-3 py-2">Notas</th></tr></thead><tbody>
-          @forelse (($pagosClienteDa ?? collect()) as $m)<tr class="border-b"><td class="px-3 py-2">{{ optional($m->fecha)->format('Y-m-d') }}<br><small>Mes correspondiente: {{ $m->fecha ? ucfirst($m->fecha->copy()->locale('es')->translatedFormat('F Y')) : '—' }}</small></td><td class="px-3 py-2">{{ $m->propiedad->alias ?? '—' }}</td><td class="px-3 py-2 text-right">${{ number_format((float) $m->importe, 2) }}</td><td class="px-3 py-2">{{ ucfirst($m->forma_pago) }}</td><td class="px-3 py-2">{{ $m->notas ?? '—' }}</td></tr>
+          @forelse (($pagosClienteDa ?? collect()) as $m)<tr class="border-b"><td class="px-3 py-2">{{ optional($m->fecha)->format('Y-m-d') }}<br><small>Mes correspondiente: {{ $m->fecha ? ucfirst($m->fecha->copy()->locale('es')->translatedFormat('F Y')) : '—' }}</small></td><td class="px-3 py-2">{{ $m->propiedad->alias ?? '—' }}</td><td class="px-3 py-2 text-right">${{ number_format((float) $m->importe, 2) }}</td><td class="px-3 py-2">{{ ucfirst($m->forma_pago) }}</td><td class="px-3 py-2">{{ $m->notas_visibles ?? '—' }}</td></tr>
           @empty <tr><td colspan="5" class="px-3 py-4 text-center text-gray-500">Sin datos</td></tr>@endforelse
 <tr><td colspan="2"><strong>SUBTOTAL</strong></td><td class="text-right"><strong>${{ number_format((float) ($pagosClienteDa ?? collect())->sum('importe'), 2) }}</strong></td><td colspan="2"></td></tr>
         </tbody></table>
